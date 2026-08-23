@@ -2,6 +2,7 @@
 #include <freerdp/addin.h>
 #include <freerdp/client.h>
 #include <freerdp/client/channels.h>
+#include <freerdp/client/rdpei.h>
 #include <freerdp/channels/cliprdr.h>
 #include <freerdp/channels/disp.h>
 #include <freerdp/codec/color.h>
@@ -40,6 +41,7 @@ extern void drdynvc_VirtualChannelEntryEx(void);
 extern void drive_DeviceServiceEntry(void);
 extern void mac_freerdp_rdpsnd_client_subsystem_entry(void);
 extern void rdpgfx_DVCPluginEntry(void);
+extern void rdpei_DVCPluginEntry(void);
 extern void rdpdr_VirtualChannelEntryEx(void);
 extern void rdpsnd_DVCPluginEntry(void);
 extern void rdpsnd_VirtualChannelEntryEx(void);
@@ -126,6 +128,7 @@ static bool FFRRegisterChannelAddins(void)
         (const void *)drive_DeviceServiceEntry,
         (const void *)mac_freerdp_rdpsnd_client_subsystem_entry,
         (const void *)rdpgfx_DVCPluginEntry,
+        (const void *)rdpei_DVCPluginEntry,
         (const void *)rdpdr_VirtualChannelEntryEx,
         (const void *)rdpsnd_DVCPluginEntry,
         (const void *)rdpsnd_VirtualChannelEntryEx,
@@ -1247,6 +1250,37 @@ void FFRClearClipboardState(FFRSession *session)
     session->clipboardReady = false;
 }
 
+static UINT FFRRDPEISuspendTouch(RdpeiClientContext *context)
+{
+    if (context == NULL || context->custom == NULL) {
+        return ERROR_INVALID_PARAMETER;
+    }
+    FFRSession *session = (FFRSession *)context->custom;
+    atomic_store_explicit(&session->rdpeiSuspended, true, memory_order_release);
+    (void)atomic_fetch_add_explicit(&session->rdpeiGeneration, 1U,
+                                    memory_order_acq_rel);
+    /* FreeRDP invokes this callback on the DVC thread. Queue cancellation so
+       every TouchCancel call remains confined to the protocol owner thread. */
+    (void)FFRSessionRequestTouchCancellation(session);
+    FFREmitEvent(session, FFR_EVENT_RDPEI_SUSPENDED, FFR_RESULT_OK,
+                 FFR_CONNECTION_FAILURE_NONE, 0U, NULL);
+    return CHANNEL_RC_OK;
+}
+
+static UINT FFRRDPEIResumeTouch(RdpeiClientContext *context)
+{
+    if (context == NULL || context->custom == NULL) {
+        return ERROR_INVALID_PARAMETER;
+    }
+    FFRSession *session = (FFRSession *)context->custom;
+    atomic_store_explicit(&session->rdpeiSuspended, false, memory_order_release);
+    (void)atomic_fetch_add_explicit(&session->rdpeiGeneration, 1U,
+                                    memory_order_acq_rel);
+    FFREmitEvent(session, FFR_EVENT_RDPEI_RESUMED, FFR_RESULT_OK,
+                 FFR_CONNECTION_FAILURE_NONE, 0U, NULL);
+    return CHANNEL_RC_OK;
+}
+
 static void FFROnChannelConnected(void *context, const ChannelConnectedEventArgs *event)
 {
     if (context == NULL || event == NULL || event->name == NULL) {
@@ -1271,6 +1305,38 @@ static void FFROnChannelConnected(void *context, const ChannelConnectedEventArgs
         if (session->displayControl != NULL) {
             session->displayControl->custom = session;
             session->displayControl->DisplayControlCaps = FFRDisplayControlCaps;
+        }
+        return;
+    }
+    if (session != NULL && strcmp(event->name, RDPEI_DVC_CHANNEL_NAME) == 0) {
+        RdpeiClientContext *rdpei = (RdpeiClientContext *)event->pInterface;
+        bool connected = false;
+        if (rdpei != NULL && pthread_mutex_lock(&session->rdpeiMutex) == 0) {
+            if (session->rdpei != rdpei) {
+                atomic_store_explicit(&session->rdpeiReady, false,
+                                      memory_order_release);
+                (void)atomic_fetch_add_explicit(&session->rdpeiGeneration, 1U,
+                                                memory_order_acq_rel);
+                session->rdpei = rdpei;
+                memset(session->activeTouchContacts, 0,
+                       sizeof(session->activeTouchContacts));
+                for (size_t index = 0U; index < FFR_MAX_TOUCH_CONTACTS; index += 1U) {
+                    session->nativeTouchContactIds[index] = -1;
+                }
+                atomic_store_explicit(&session->rdpeiSuspended, false,
+                                      memory_order_release);
+                atomic_store_explicit(&session->rdpeiQuarantined, false,
+                                      memory_order_release);
+                rdpei->custom = session;
+                rdpei->SuspendTouch = FFRRDPEISuspendTouch;
+                rdpei->ResumeTouch = FFRRDPEIResumeTouch;
+                connected = true;
+            }
+            pthread_mutex_unlock(&session->rdpeiMutex);
+        }
+        if (connected) {
+            FFREmitEvent(session, FFR_EVENT_RDPEI_CHANNEL_CONNECTED, FFR_RESULT_OK,
+                         FFR_CONNECTION_FAILURE_NONE, 0U, NULL);
         }
         return;
     }
@@ -1322,6 +1388,41 @@ static void FFROnChannelDisconnected(void *context, const ChannelDisconnectedEve
         }
         session->displayControl = NULL;
         session->displayControlActivated = false;
+        return;
+    }
+    if (session != NULL && strcmp(event->name, RDPEI_DVC_CHANNEL_NAME) == 0) {
+        RdpeiClientContext *rdpei = (RdpeiClientContext *)event->pInterface;
+        bool disconnected = false;
+        if (pthread_mutex_lock(&session->rdpeiMutex) == 0) {
+            if (rdpei == NULL || session->rdpei == rdpei) {
+                RdpeiClientContext *current = session->rdpei;
+                atomic_store_explicit(&session->rdpeiReady, false,
+                                      memory_order_release);
+                atomic_store_explicit(&session->rdpeiSuspended, false,
+                                      memory_order_release);
+                atomic_store_explicit(&session->rdpeiQuarantined, false,
+                                      memory_order_release);
+                (void)atomic_fetch_add_explicit(&session->rdpeiGeneration, 1U,
+                                                memory_order_acq_rel);
+                memset(session->activeTouchContacts, 0,
+                       sizeof(session->activeTouchContacts));
+                for (size_t index = 0U; index < FFR_MAX_TOUCH_CONTACTS; index += 1U) {
+                    session->nativeTouchContactIds[index] = -1;
+                }
+                if (current != NULL) {
+                    current->custom = NULL;
+                    current->SuspendTouch = NULL;
+                    current->ResumeTouch = NULL;
+                }
+                session->rdpei = NULL;
+                disconnected = current != NULL;
+            }
+            pthread_mutex_unlock(&session->rdpeiMutex);
+        }
+        if (disconnected) {
+            FFREmitEvent(session, FFR_EVENT_RDPEI_CHANNEL_DISCONNECTED, FFR_RESULT_OK,
+                         FFR_CONNECTION_FAILURE_NONE, 0U, NULL);
+        }
         return;
     }
     if (session != NULL && strcmp(event->name, CLIPRDR_SVC_CHANNEL_NAME) == 0) {
@@ -1522,6 +1623,32 @@ static BOOL FFRPostConnect(freerdp *instance)
 
 static void FFRPostDisconnect(freerdp *instance)
 {
+    FFRSession *session = FFRSessionFromInstance(instance);
+    bool disconnected = false;
+    if (session != NULL && pthread_mutex_lock(&session->rdpeiMutex) == 0) {
+        atomic_store_explicit(&session->rdpeiReady, false, memory_order_release);
+        atomic_store_explicit(&session->rdpeiSuspended, false, memory_order_release);
+        atomic_store_explicit(&session->rdpeiQuarantined, false,
+                              memory_order_release);
+        (void)atomic_fetch_add_explicit(&session->rdpeiGeneration, 1U,
+                                        memory_order_acq_rel);
+        memset(session->activeTouchContacts, 0, sizeof(session->activeTouchContacts));
+        for (size_t index = 0U; index < FFR_MAX_TOUCH_CONTACTS; index += 1U) {
+            session->nativeTouchContactIds[index] = -1;
+        }
+        if (session->rdpei != NULL) {
+            session->rdpei->custom = NULL;
+            session->rdpei->SuspendTouch = NULL;
+            session->rdpei->ResumeTouch = NULL;
+            session->rdpei = NULL;
+            disconnected = true;
+        }
+        pthread_mutex_unlock(&session->rdpeiMutex);
+    }
+    if (disconnected) {
+        FFREmitEvent(session, FFR_EVENT_RDPEI_CHANNEL_DISCONNECTED, FFR_RESULT_OK,
+                     FFR_CONNECTION_FAILURE_NONE, 0U, NULL);
+    }
     gdi_free(instance);
 }
 
@@ -1577,9 +1704,30 @@ void FFREmitClipboardEvent(FFRSession *session, const FFRClipboardEvent *event)
     session->clipboardCallback(session, event, session->clipboardCallbackContext);
 }
 
+void FFRRefreshRDPEIReady(FFRSession *session)
+{
+    if (session == NULL || pthread_mutex_lock(&session->rdpeiMutex) != 0) {
+        return;
+    }
+    const bool becameReady = session->rdpei != NULL &&
+        session->rdpei->IsReady != NULL &&
+        !atomic_load_explicit(&session->rdpeiReady, memory_order_acquire) &&
+        !atomic_load_explicit(&session->rdpeiQuarantined, memory_order_acquire) &&
+        session->rdpei->IsReady(session->rdpei);
+    if (becameReady) {
+        atomic_store_explicit(&session->rdpeiReady, true, memory_order_release);
+    }
+    pthread_mutex_unlock(&session->rdpeiMutex);
+    if (!becameReady) {
+        return;
+    }
+    FFREmitEvent(session, FFR_EVENT_RDPEI_READY, FFR_RESULT_OK,
+                 FFR_CONNECTION_FAILURE_NONE, 0U, NULL);
+}
+
 uint32_t FFRBridgeABIVersion(void)
 {
-    return 15U;
+    return 18U;
 }
 
 const char *FFRFreeRDPVersion(void)
@@ -1672,6 +1820,10 @@ FFRResult FFRSessionCreate(FFREventCallback callback,
     atomic_init(&session->cancellationRequested, false);
     atomic_init(&session->connectionActive, false);
     atomic_init(&session->inputEnabled, false);
+    atomic_init(&session->rdpeiReady, false);
+    atomic_init(&session->rdpeiSuspended, false);
+    atomic_init(&session->rdpeiQuarantined, false);
+    atomic_init(&session->rdpeiGeneration, 0U);
     session->callback = callback;
     session->callbackContext = userContext;
     session->state = FFR_SESSION_STATE_CREATED;
@@ -1698,8 +1850,17 @@ FFRResult FFRSessionCreate(FFREventCallback callback,
         free(session);
         return FFR_RESULT_ALLOCATION_FAILED;
     }
+    if (pthread_mutex_init(&session->rdpeiMutex, NULL) != 0) {
+        pthread_mutex_destroy(&session->clipboardMutex);
+        pthread_mutex_destroy(&session->inputMutex);
+        pthread_cond_destroy(&session->decisionCondition);
+        pthread_mutex_destroy(&session->decisionMutex);
+        free(session);
+        return FFR_RESULT_ALLOCATION_FAILED;
+    }
     session->inputEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
     if (session->inputEvent == NULL) {
+        pthread_mutex_destroy(&session->rdpeiMutex);
         pthread_mutex_destroy(&session->clipboardMutex);
         pthread_mutex_destroy(&session->inputMutex);
         pthread_cond_destroy(&session->decisionCondition);
@@ -1711,6 +1872,7 @@ FFRResult FFRSessionCreate(FFREventCallback callback,
     (void)WLog_SetLogLevel(WLog_GetRoot(), WLOG_OFF);
     if (!FFRRegisterChannelAddins()) {
         CloseHandle(session->inputEvent);
+        pthread_mutex_destroy(&session->rdpeiMutex);
         pthread_mutex_destroy(&session->clipboardMutex);
         pthread_mutex_destroy(&session->inputMutex);
         pthread_cond_destroy(&session->decisionCondition);
@@ -1721,6 +1883,7 @@ FFRResult FFRSessionCreate(FFREventCallback callback,
     session->instance = freerdp_new();
     if (session->instance == NULL) {
         CloseHandle(session->inputEvent);
+        pthread_mutex_destroy(&session->rdpeiMutex);
         pthread_mutex_destroy(&session->clipboardMutex);
         pthread_mutex_destroy(&session->inputMutex);
         pthread_cond_destroy(&session->decisionCondition);
@@ -1733,6 +1896,7 @@ FFRResult FFRSessionCreate(FFREventCallback callback,
     if (!freerdp_context_new(session->instance)) {
         freerdp_free(session->instance);
         CloseHandle(session->inputEvent);
+        pthread_mutex_destroy(&session->rdpeiMutex);
         pthread_mutex_destroy(&session->clipboardMutex);
         pthread_mutex_destroy(&session->inputMutex);
         pthread_cond_destroy(&session->decisionCondition);
@@ -1752,6 +1916,7 @@ FFRResult FFRSessionCreate(FFREventCallback callback,
         freerdp_context_free(session->instance);
         freerdp_free(session->instance);
         CloseHandle(session->inputEvent);
+        pthread_mutex_destroy(&session->rdpeiMutex);
         pthread_mutex_destroy(&session->clipboardMutex);
         pthread_mutex_destroy(&session->inputMutex);
         pthread_cond_destroy(&session->decisionCondition);
@@ -1872,6 +2037,7 @@ FFRResult FFRSessionDestroy(FFRSession **sessionAddress)
     freerdp_free(session->instance);
 
     CloseHandle(session->inputEvent);
+    pthread_mutex_destroy(&session->rdpeiMutex);
     pthread_mutex_destroy(&session->clipboardMutex);
     pthread_mutex_destroy(&session->inputMutex);
     pthread_cond_destroy(&session->decisionCondition);

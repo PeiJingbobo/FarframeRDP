@@ -13,6 +13,7 @@ final class FarframeApplicationDelegate: NSObject, NSApplicationDelegate {
 struct FarframeRDPApp: App {
     @NSApplicationDelegateAdaptor(FarframeApplicationDelegate.self) private var applicationDelegate
     @StateObject private var shortcutSettings = ShortcutSettingsStore()
+    @StateObject private var trackpadSettings = TrackpadSettingsStore()
     @StateObject private var enhancedCapturePermission = EnhancedCapturePermissionModel()
 
     private let modelContainer: ModelContainer = {
@@ -38,6 +39,7 @@ struct FarframeRDPApp: App {
         WindowGroup {
             AppShellView()
                 .environmentObject(shortcutSettings)
+                .environmentObject(trackpadSettings)
                 .environmentObject(enhancedCapturePermission)
         }
         .modelContainer(modelContainer)
@@ -46,6 +48,7 @@ struct FarframeRDPApp: App {
         Settings {
             SettingsView()
                 .environmentObject(shortcutSettings)
+                .environmentObject(trackpadSettings)
                 .environmentObject(enhancedCapturePermission)
         }
         .modelContainer(modelContainer)

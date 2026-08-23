@@ -117,10 +117,11 @@ final class FarframeRDPTests: XCTestCase {
         XCTAssertEqual(SettingsLayout.sidebarWidth, 220)
         XCTAssertEqual(
             SettingsDestination.allCases,
-            [.general, .network, .keyboard]
+            [.general, .network, .trackpad, .keyboard]
         )
         XCTAssertEqual(SettingsDestination.general.title, "\u{901A}\u{7528}")
         XCTAssertEqual(SettingsDestination.network.systemImage, "network")
+        XCTAssertEqual(SettingsDestination.trackpad.systemImage, "hand.draw")
         XCTAssertEqual(SettingsDestination.keyboard.title, "\u{952E}\u{76D8}\u{4E0E}\u{5FEB}\u{6377}\u{952E}")
     }
 

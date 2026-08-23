@@ -11,5 +11,7 @@ struct AppShellView: View {
     AppShellView()
         .frame(width: 980, height: 680)
         .environmentObject(ShortcutSettingsStore())
+        .environmentObject(TrackpadSettingsStore())
+        .environmentObject(EnhancedCapturePermissionModel())
         .modelContainer(for: ConnectionProfile.self, inMemory: true)
 }

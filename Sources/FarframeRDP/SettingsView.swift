@@ -11,6 +11,7 @@ enum ApplicationPreferenceKeys {
 enum SettingsDestination: String, CaseIterable, Identifiable {
     case general
     case network
+    case trackpad
     case keyboard
 
     var id: Self { self }
@@ -21,6 +22,8 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
             "通用"
         case .network:
             "网络与状态"
+        case .trackpad:
+            "触控板与手势"
         case .keyboard:
             "键盘与快捷键"
         }
@@ -32,6 +35,8 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
             "gearshape"
         case .network:
             "network"
+        case .trackpad:
+            "hand.draw"
         case .keyboard:
             "keyboard"
         }
@@ -43,6 +48,8 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
             "查看应用与安全存储信息。"
         case .network:
             "管理主机可达性提示。"
+        case .trackpad:
+            "配置标准滚动与可选的远端触摸应用手势。"
         case .keyboard:
             "设置远程会话的快捷键捕获策略。"
         }
@@ -58,6 +65,7 @@ enum SettingsLayout {
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @EnvironmentObject private var shortcutSettings: ShortcutSettingsStore
+    @EnvironmentObject private var trackpadSettings: TrackpadSettingsStore
     @EnvironmentObject private var enhancedCapturePermission: EnhancedCapturePermissionModel
     @AppStorage(ApplicationPreferenceKeys.automaticHostStatusChecks) private var automaticHostStatusChecks = true
     @AppStorage(ApplicationPreferenceKeys.enhancedShortcutCapture) private var enhancedShortcutCapture = false
@@ -159,6 +167,8 @@ struct SettingsView: View {
             generalSettings
         case .network:
             networkSettings
+        case .trackpad:
+            trackpadSettingsView
         case .keyboard:
             keyboardSettings
         }
@@ -197,6 +207,7 @@ struct SettingsView: View {
         Task { @MainActor in
             let result = await LocalDataClearService().clearAll(modelContext: modelContext)
             shortcutSettings.restoreDefaults()
+            trackpadSettings.restoreDefaults()
             automaticHostStatusChecks = true
             enhancedShortcutCapture = false
             isClearingLocalData = false
@@ -218,6 +229,74 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .settingsFormStyle()
+    }
+
+    private var trackpadSettingsView: some View {
+        Form {
+            Section("标准指针（默认）") {
+                LabeledContent("一指移动与点击", value: "RDP 鼠标")
+                LabeledContent("双指滚动与惯性", value: "RDP 双轴滚轮")
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("滚动速度")
+                        Spacer()
+                        Text(trackpadSettings.scrollSpeed, format: .percent)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(
+                        value: $trackpadSettings.scrollSpeed,
+                        in: TrackpadApplicationGestureConfiguration.sensitivityRange,
+                        step: 0.05
+                    )
+                }
+
+                Text("标准路径不读取原始触点，不在 Mac 端猜测滚动或缩放意图；滚动速度立即生效，横向滚动已按 RDP 符号约定转换。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Section("触摸应用手势（实验）") {
+                Toggle(
+                    "将系统识别的捏合发送为远端触摸手势",
+                    isOn: $trackpadSettings.applicationGesturesEnabled
+                )
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("捏合灵敏度")
+                        Spacer()
+                        Text(trackpadSettings.magnificationSensitivity, format: .percent)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(
+                        value: $trackpadSettings.magnificationSensitivity,
+                        in: TrackpadApplicationGestureConfiguration.sensitivityRange,
+                        step: 0.05
+                    )
+                    .disabled(!trackpadSettings.applicationGesturesEnabled)
+                }
+
+                Toggle(
+                    "发送系统识别的双指旋转",
+                    isOn: $trackpadSettings.rotationEnabled
+                )
+                .disabled(!trackpadSettings.applicationGesturesEnabled)
+
+                Text("此模式通过标准 RDPEI 向触摸感知应用发送两个屏幕触点，不是 Windows Precision Touchpad，也不支持系统三指或四指手势。启用或关闭主开关后请重新连接当前会话。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Button("恢复触控板默认设置") {
+                    trackpadSettings.restoreDefaults()
+                }
             }
         }
         .settingsFormStyle()
@@ -375,5 +454,6 @@ private extension View {
 #Preview {
     SettingsView()
         .environmentObject(ShortcutSettingsStore())
+        .environmentObject(TrackpadSettingsStore())
         .environmentObject(EnhancedCapturePermissionModel())
 }

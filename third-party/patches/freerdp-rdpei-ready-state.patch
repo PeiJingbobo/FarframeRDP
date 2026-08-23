@@ -1,0 +1,69 @@
+diff --git a/channels/rdpei/client/rdpei_main.c b/channels/rdpei/client/rdpei_main.c
+index 8213c63..b78d815 100644
+--- a/channels/rdpei/client/rdpei_main.c
++++ b/channels/rdpei/client/rdpei_main.c
+@@ -76,6 +76,7 @@ typedef struct
+ 
+ 	UINT32 version;
+ 	UINT32 features; /* SC_READY_MULTIPEN_INJECTION_SUPPORTED */
++	BOOL serverReady;
+ 	UINT16 maxTouchContacts;
+ 	UINT64 currentFrameTime;
+ 	UINT64 previousFrameTime;
+@@ -905,6 +906,9 @@ static UINT rdpei_recv_pdu(GENERIC_CHANNEL_CALLBACK* callback, wStream* s)
+ 				           "rdpei_send_cs_ready_pdu failed with error %" PRIu32 "!", error);
+ 				return error;
+ 			}
++			EnterCriticalSection(&rdpei->lock);
++			rdpei->serverReady = TRUE;
++			LeaveCriticalSection(&rdpei->lock);
+ 
+ 			break;
+ 
+@@ -989,6 +993,18 @@ static UINT32 rdpei_get_features(RdpeiClientContext* context)
+ 	return rdpei->features;
+ }
+ 
++static BOOL rdpei_is_ready(RdpeiClientContext* context)
++{
++	if (!context || !context->handle)
++		return FALSE;
++
++	RDPEI_PLUGIN* rdpei = (RDPEI_PLUGIN*)context->handle;
++	EnterCriticalSection(&rdpei->lock);
++	const BOOL ready = rdpei->serverReady;
++	LeaveCriticalSection(&rdpei->lock);
++	return ready;
++}
++
+ /**
+  * Function description
+  *
+@@ -1530,6 +1546,7 @@ static UINT init_plugin_cb(GENERIC_DYNVC_PLUGIN* base, rdpContext* rcontext, rdp
+ 	context->handle = (void*)rdpei;
+ 	context->GetVersion = rdpei_get_version;
+ 	context->GetFeatures = rdpei_get_features;
++	context->IsReady = rdpei_is_ready;
+ 	context->AddContact = rdpei_add_contact;
+ 	context->TouchBegin = rdpei_touch_begin;
+ 	context->TouchUpdate = rdpei_touch_update;
+diff --git a/include/freerdp/client/rdpei.h b/include/freerdp/client/rdpei.h
+index b49e4ac..1a45712 100644
+--- a/include/freerdp/client/rdpei.h
++++ b/include/freerdp/client/rdpei.h
+@@ -37,6 +37,7 @@ extern "C"
+ 
+ 	typedef UINT32 (*pcRdpeiGetVersion)(RdpeiClientContext* context);
+ 	typedef UINT32 (*pcRdpeiGetFeatures)(RdpeiClientContext* context);
++	typedef BOOL (*pcRdpeiIsReady)(RdpeiClientContext* context);
+ 
+ 	typedef UINT (*pcRdpeiAddContact)(RdpeiClientContext* context,
+ 	                                  const RDPINPUT_CONTACT_DATA* contact);
+@@ -73,6 +74,7 @@ extern "C"
+ 
+ 		WINPR_ATTR_NODISCARD pcRdpeiGetVersion GetVersion;
+ 		WINPR_ATTR_NODISCARD pcRdpeiGetFeatures GetFeatures;
++		WINPR_ATTR_NODISCARD pcRdpeiIsReady IsReady;
+ 
+ 		WINPR_ATTR_NODISCARD pcRdpeiAddContact AddContact;
+ 

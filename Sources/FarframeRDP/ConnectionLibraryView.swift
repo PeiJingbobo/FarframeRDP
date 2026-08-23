@@ -259,6 +259,26 @@ private struct ClipboardTransferSynchronizationModifier: ViewModifier {
     }
 }
 
+private struct TrackpadSynchronizationModifier: ViewModifier {
+    @ObservedObject var settings: TrackpadSettingsStore
+    @ObservedObject var coordinator: SessionCoordinator
+    let manager: RemoteSessionWindowManager
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: settings.configuration) { _, configuration in
+                manager.trackpadApplicationGestureConfiguration =
+                    configuration.applyingToActiveSession(
+                        current: manager.trackpadApplicationGestureConfiguration,
+                        sessionIsConnected: manager.sessionIsConnected
+                    )
+            }
+            .onChange(of: coordinator.rdpeiTouchIsUsable) { _, ready in
+                manager.rdpeiTouchReady = ready
+            }
+    }
+}
+
 private struct PendingConnection {
     var profileID: UUID
     var passwordToSave: String?
@@ -272,6 +292,7 @@ private struct PendingConnection {
 struct ConnectionLibraryView: View {
     @Environment(\.modelContext) private var modelContext
     @EnvironmentObject private var shortcutSettings: ShortcutSettingsStore
+    @EnvironmentObject private var trackpadSettings: TrackpadSettingsStore
     @EnvironmentObject private var enhancedCapturePermission: EnhancedCapturePermissionModel
     @Query(sort: [SortDescriptor(\ConnectionProfile.displayName)]) private var profiles: [ConnectionProfile]
 
@@ -364,6 +385,11 @@ struct ConnectionLibraryView: View {
             userEnabled: enhancedShortcutCapture
         ))
         .modifier(ClipboardTransferSynchronizationModifier(
+            coordinator: sessionCoordinator,
+            manager: remoteWindowManager
+        ))
+        .modifier(TrackpadSynchronizationModifier(
+            settings: trackpadSettings,
             coordinator: sessionCoordinator,
             manager: remoteWindowManager
         ))
@@ -600,6 +626,9 @@ struct ConnectionLibraryView: View {
 
     private func configureSession() {
         remoteWindowManager.shortcutPolicies = shortcutSettings.policies
+        remoteWindowManager.trackpadApplicationGestureConfiguration =
+            trackpadSettings.configuration
+        remoteWindowManager.rdpeiTouchReady = sessionCoordinator.rdpeiTouchIsUsable
         remoteWindowManager.enhancedCaptureEnabled = enhancedShortcutCapture
         remoteWindowManager.enhancedCapturePermissionGranted = enhancedCapturePermission.canUseEnhancedCapture
         remoteWindowManager.onWindowClosed = {
@@ -828,10 +857,12 @@ struct ConnectionLibraryView: View {
                 sessionCoordinator.onClipboardContentReceived = nil
                 sessionCoordinator.localClipboardContentProvider = nil
             }
+            var channelOptions = result.draft.channelOptions
+            channelOptions.rdpeiTouch = trackpadSettings.configuration.enabled
             sessionCoordinator.connect(
                 endpoint: result.endpoint,
                 password: password,
-                channelOptions: result.draft.channelOptions,
+                channelOptions: channelOptions,
                 reconnectPolicy: result.draft.reconnectOptions.policy
             )
         } catch {

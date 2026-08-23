@@ -78,7 +78,7 @@ private final class CoreGraphicsFallbackView: NSView {
 }
 
 @MainActor
-final class RemoteCanvasView: NSView {
+final class RemoteCanvasView: NSView, NSGestureRecognizerDelegate {
     private let metalLayer = CAMetalLayer()
     private let device: MTLDevice?
     private let commandQueue: MTLCommandQueue?
@@ -121,6 +121,16 @@ final class RemoteCanvasView: NSView {
     private var pointerTrackingArea: NSTrackingArea?
     private var verticalWheelRemainder: CGFloat = 0
     private var horizontalWheelRemainder: CGFloat = 0
+    private var applicationGestureSynthesizer = RDPEIApplicationGestureSynthesizer()
+    private var applicationGestureArbiter = TrackpadApplicationGestureArbiter()
+    private lazy var magnificationGestureRecognizer = NSMagnificationGestureRecognizer(
+        target: self,
+        action: #selector(handleMagnificationGesture(_:))
+    )
+    private lazy var rotationGestureRecognizer = NSRotationGestureRecognizer(
+        target: self,
+        action: #selector(handleRotationGesture(_:))
+    )
     private var lastCapsLockState = false
     private(set) var releaseAllRequestCount = 0
     private(set) var keyboardCaptureEnabled = true
@@ -131,7 +141,33 @@ final class RemoteCanvasView: NSView {
         didSet { updateEnhancedCaptureScope() }
     }
     var sessionIsConnected = false {
-        didSet { updateEnhancedCaptureScope() }
+        didSet {
+            if !sessionIsConnected {
+                cancelApplicationGesture(resetArbitration: true)
+            }
+            updateEnhancedCaptureScope()
+        }
+    }
+    var rdpeiTouchReady = false {
+        didSet {
+            if !rdpeiTouchReady {
+                cancelApplicationGesture(resetArbitration: true)
+            }
+        }
+    }
+    var trackpadApplicationGestureConfiguration: TrackpadApplicationGestureConfiguration = .default {
+        didSet {
+            if trackpadApplicationGestureConfiguration.scrollSpeed != oldValue.scrollSpeed {
+                verticalWheelRemainder = 0
+                horizontalWheelRemainder = 0
+            }
+            if !trackpadApplicationGestureConfiguration.enabled
+                || (!trackpadApplicationGestureConfiguration.rotationEnabled
+                    && applicationGestureSynthesizer.isComponentActive(.rotate))
+            {
+                cancelApplicationGesture(resetArbitration: true)
+            }
+        }
     }
     private(set) var shortcutCaptureStatus: ShortcutCaptureStatus = .inactive
 
@@ -177,6 +213,11 @@ final class RemoteCanvasView: NSView {
         pipelineState = Self.makePipeline(device: selectedDevice)
 
         super.init(frame: frameRect)
+
+        magnificationGestureRecognizer.delegate = self
+        rotationGestureRecognizer.delegate = self
+        addGestureRecognizer(magnificationGestureRecognizer)
+        addGestureRecognizer(rotationGestureRecognizer)
 
         metalLayer.device = selectedDevice
         metalLayer.pixelFormat = .bgra8Unorm
@@ -360,13 +401,123 @@ final class RemoteCanvasView: NSView {
     }
 
     override func scrollWheel(with event: NSEvent) {
+        let hasDelta = event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0
+        guard applicationGestureArbiter.shouldRouteScroll(
+            phase: TrackpadDirectScrollPhase(event: event),
+            hasDelta: hasDelta,
+            applicationGestureIsActive: applicationGestureSynthesizer.isActive
+        ) else {
+            return
+        }
         guard let position = remotePosition(for: event) else { return }
         reconcileRemoteModifiers(with: event.modifierFlags)
-        let multiplier: CGFloat = event.hasPreciseScrollingDeltas ? 12 : 120
-        verticalWheelRemainder += event.scrollingDeltaY * multiplier
-        horizontalWheelRemainder += event.scrollingDeltaX * multiplier
+        let projectedDelta = trackpadApplicationGestureConfiguration.projectWheelDelta(
+            x: event.scrollingDeltaX,
+            y: event.scrollingDeltaY,
+            hasPreciseScrollingDeltas: event.hasPreciseScrollingDeltas
+        )
+        verticalWheelRemainder += projectedDelta.height
+        // RDP horizontal wheel rotation uses the opposite sign convention from AppKit.
+        horizontalWheelRemainder -= projectedDelta.width
         flushWheelRemainder(&verticalWheelRemainder, horizontal: false, position: position)
         flushWheelRemainder(&horizontalWheelRemainder, horizontal: true, position: position)
+    }
+
+    @objc private func handleMagnificationGesture(
+        _ recognizer: NSMagnificationGestureRecognizer
+    ) {
+        guard let phase = TrackpadGesturePhase(recognizerState: recognizer.state) else {
+            return
+        }
+        let delta = recognizer.magnification
+        recognizer.magnification = 0
+        routeApplicationGesture(
+            component: .magnify,
+            phase: phase,
+            magnification: delta,
+            rotationDegrees: 0,
+            localPoint: recognizer.location(in: self)
+        )
+    }
+
+    @objc private func handleRotationGesture(_ recognizer: NSRotationGestureRecognizer) {
+        guard let phase = TrackpadGesturePhase(recognizerState: recognizer.state) else {
+            return
+        }
+        let delta = recognizer.rotation
+        recognizer.rotation = 0
+        routeApplicationGesture(
+            component: .rotate,
+            phase: phase,
+            magnification: 0,
+            rotationDegrees: delta,
+            localPoint: recognizer.location(in: self)
+        )
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: NSGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: NSGestureRecognizer
+    ) -> Bool {
+        let recognizers = [gestureRecognizer, otherGestureRecognizer]
+        return recognizers.contains { $0 === magnificationGestureRecognizer }
+            && recognizers.contains { $0 === rotationGestureRecognizer }
+    }
+
+    func routeApplicationGesture(
+        component: RDPEIApplicationGestureComponent,
+        phase: TrackpadGesturePhase,
+        magnification: CGFloat,
+        rotationDegrees: CGFloat,
+        localPoint: CGPoint,
+        timestamp: TimeInterval = ProcessInfo.processInfo.systemUptime
+    ) {
+        guard applicationGestureArbiter.shouldRouteApplicationGesture(
+            component: component,
+            phase: phase
+        ) else {
+            return
+        }
+        guard trackpadApplicationGestureConfiguration.enabled,
+              component != .rotate || trackpadApplicationGestureConfiguration.rotationEnabled,
+              sessionIsConnected,
+              rdpeiTouchReady,
+              NSApp.isActive,
+              window?.firstResponder === self else {
+            cancelApplicationGesture(resetArbitration: true)
+            return
+        }
+
+        if phase == .began {
+            verticalWheelRemainder = 0
+            horizontalWheelRemainder = 0
+        }
+        let anchor = viewportGeometry()?.remotePosition(for: localPoint)
+        let command: RemoteInputCommand?
+        switch component {
+        case .magnify:
+            command = applicationGestureSynthesizer.routeMagnify(
+                phase: phase,
+                magnification: magnification,
+                sensitivity: CGFloat(
+                    trackpadApplicationGestureConfiguration.magnificationSensitivity
+                ),
+                timestamp: timestamp,
+                anchor: anchor,
+                desktopSize: desktopSize
+            )
+        case .rotate:
+            command = applicationGestureSynthesizer.routeRotation(
+                phase: phase,
+                rotationDegrees: rotationDegrees,
+                timestamp: timestamp,
+                anchor: anchor,
+                desktopSize: desktopSize
+            )
+        }
+        if let command {
+            emitInput(command)
+        }
     }
 
     override func updateTrackingAreas() {
@@ -579,8 +730,10 @@ final class RemoteCanvasView: NSView {
     }
 
     func releaseAllRemoteInput() {
+        cancelApplicationGesture()
         verticalWheelRemainder = 0
         horizontalWheelRemainder = 0
+        applicationGestureArbiter.reset()
         for keyCode in deferredCommandKeyCodes {
             if let scanCode = MacKeyCodeMapper.scanCode(for: keyCode) {
                 suppressedModifierTransitions.insert(scanCode)
@@ -594,6 +747,15 @@ final class RemoteCanvasView: NSView {
         shortcutRouter.resetTransientState()
         releaseAllRequestCount += 1
         emitInput(remoteInputState.releaseAll())
+    }
+
+    private func cancelApplicationGesture(resetArbitration: Bool = false) {
+        if let cancellation = applicationGestureSynthesizer.cancel() {
+            emitInput(cancellation)
+        }
+        if resetArbitration {
+            applicationGestureArbiter.reset()
+        }
     }
 
     private func handleShortcutKeyDown(_ event: NSEvent) -> Bool {

@@ -28,6 +28,57 @@ typedef struct ThreadCheck {
     FFRResult result;
 } ThreadCheck;
 
+typedef struct TouchCalls {
+    size_t began;
+    size_t updated;
+    size_t ended;
+    size_t cancelled;
+} TouchCalls;
+
+static UINT RecordTouchBegin(RdpeiClientContext *context, INT32 externalId,
+                             INT32 x, INT32 y, INT32 *contactId)
+{
+    (void)x;
+    (void)y;
+    TouchCalls *calls = context->custom;
+    calls->began += 1U;
+    *contactId = externalId;
+    return 0U;
+}
+
+static UINT RecordTouchUpdate(RdpeiClientContext *context, INT32 externalId,
+                              INT32 x, INT32 y, INT32 *contactId)
+{
+    (void)x;
+    (void)y;
+    TouchCalls *calls = context->custom;
+    calls->updated += 1U;
+    *contactId = externalId;
+    return 0U;
+}
+
+static UINT RecordTouchEnd(RdpeiClientContext *context, INT32 externalId,
+                           INT32 x, INT32 y, INT32 *contactId)
+{
+    (void)x;
+    (void)y;
+    TouchCalls *calls = context->custom;
+    calls->ended += 1U;
+    *contactId = externalId;
+    return 0U;
+}
+
+static UINT RecordTouchCancel(RdpeiClientContext *context, INT32 externalId,
+                              INT32 x, INT32 y, INT32 *contactId)
+{
+    (void)x;
+    (void)y;
+    TouchCalls *calls = context->custom;
+    calls->cancelled += 1U;
+    *contactId = externalId;
+    return 0U;
+}
+
 static void *DestroyFromWrongThread(void *context)
 {
     ThreadCheck *check = context;
@@ -185,7 +236,7 @@ int main(void)
     assert(!FFRValidateCursorGeometry(UINT32_MAX, UINT32_MAX, 0U, 0U,
                                       &validatedLength));
 
-    assert(FFRBridgeABIVersion() == 15U);
+    assert(FFRBridgeABIVersion() == 18U);
     assert(strcmp(FFRFreeRDPVersion(), "3.30.0") == 0);
     assert(strlen(FFRFreeRDPBuildRevision()) > 0);
     assert(FFRBridgeLiveSessionCount() == 0U);
@@ -237,6 +288,66 @@ int main(void)
                FFR_RESULT_INVALID_ARGUMENT);
         session->state = FFR_SESSION_STATE_CONNECTED;
         atomic_store_explicit(&session->inputEnabled, true, memory_order_release);
+        TouchCalls touchCalls = { 0 };
+        RdpeiClientContext rdpei = {
+            .custom = &touchCalls,
+            .TouchBegin = RecordTouchBegin,
+            .TouchUpdate = RecordTouchUpdate,
+            .TouchEnd = RecordTouchEnd,
+            .TouchCancel = RecordTouchCancel,
+        };
+        session->rdpei = &rdpei;
+        atomic_store_explicit(&session->rdpeiGeneration, 7U, memory_order_release);
+        atomic_store_explicit(&session->rdpeiReady, true, memory_order_release);
+        const FFRTouchContact touchContacts[] = {
+            { .id = 0, .x = 100, .y = 100 },
+            { .id = 1, .x = 140, .y = 100 },
+        };
+        assert(FFRSessionSendTouchContacts(
+                   session, FFR_TOUCH_PHASE_BEGIN, touchContacts, 2U) == FFR_RESULT_OK);
+        assert(session->inputQueueCount == 1U);
+        assert(session->inputQueue[session->inputQueueHead].touchGeneration == 7U);
+        assert(FFRProcessPendingInput(session));
+        assert(touchCalls.began == 2U);
+        assert(session->activeTouchContacts[0] && session->activeTouchContacts[1]);
+        assert(FFRSessionSendTouchContacts(
+                   session, FFR_TOUCH_PHASE_UPDATE, touchContacts, 2U) == FFR_RESULT_OK);
+        const FFRTouchContact latestTouchContacts[] = {
+            { .id = 0, .x = 110, .y = 115 },
+            { .id = 1, .x = 150, .y = 115 },
+        };
+        assert(FFRSessionSendTouchContacts(
+                   session, FFR_TOUCH_PHASE_UPDATE, latestTouchContacts, 2U) == FFR_RESULT_OK);
+        assert(session->inputQueueCount == 1U);
+        assert(FFRProcessPendingInput(session));
+        assert(touchCalls.updated == 2U);
+        assert(FFRSessionSendTouchContacts(
+                   session, FFR_TOUCH_PHASE_END, &latestTouchContacts[1], 1U) ==
+               FFR_RESULT_OK);
+        assert(FFRProcessPendingInput(session));
+        assert(touchCalls.ended == 1U);
+        assert(session->activeTouchContacts[0] && !session->activeTouchContacts[1]);
+        assert(FFRSessionRequestTouchCancellation(session) == FFR_RESULT_OK);
+        assert(session->inputQueueCount == 1U);
+        assert(session->inputQueue[session->inputQueueHead].type ==
+               FFR_QUEUED_INPUT_CANCEL_TOUCHES);
+        assert(FFRProcessPendingInput(session));
+        assert(touchCalls.cancelled == 1U);
+        assert(!session->activeTouchContacts[0] && !session->activeTouchContacts[1]);
+
+        assert(FFRSessionSendTouchContacts(
+                   session, FFR_TOUCH_PHASE_BEGIN, touchContacts, 2U) == FFR_RESULT_OK);
+        atomic_store_explicit(&session->rdpeiGeneration, 8U, memory_order_release);
+        assert(FFRProcessPendingInput(session));
+        assert(touchCalls.began == 2U);
+        atomic_store_explicit(&session->rdpeiSuspended, true, memory_order_release);
+        assert(FFRSessionRDPEISuspended(session));
+        assert(FFRSessionSendTouchContacts(
+                   session, FFR_TOUCH_PHASE_BEGIN, touchContacts, 2U) ==
+               FFR_RESULT_INVALID_STATE);
+        atomic_store_explicit(&session->rdpeiSuspended, false, memory_order_release);
+        session->rdpei = NULL;
+        atomic_store_explicit(&session->rdpeiReady, false, memory_order_release);
         const uint16_t embeddedClipboardNul[] = { 'a', 0U, 'b' };
         assert(FFRSessionPublishClipboardText(session, embeddedClipboardNul, 3U) ==
                FFR_RESULT_INVALID_ARGUMENT);

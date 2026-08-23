@@ -6,6 +6,7 @@
 #include <freerdp/client/cliprdr.h>
 #include <freerdp/client/disp.h>
 #include <freerdp/client/rdpgfx.h>
+#include <freerdp/client/rdpei.h>
 #include <freerdp/freerdp.h>
 #include <winpr/synch.h>
 
@@ -39,7 +40,9 @@ typedef enum FFRQueuedInputType {
     FFR_QUEUED_INPUT_CLIPBOARD_FILE_RESPONSE = 11,
     FFR_QUEUED_INPUT_CLIPBOARD_FILE_REQUEST = 12,
     FFR_QUEUED_INPUT_CLIPBOARD_LOCK = 13,
-    FFR_QUEUED_INPUT_CLIPBOARD_UNLOCK = 14
+    FFR_QUEUED_INPUT_CLIPBOARD_UNLOCK = 14,
+    FFR_QUEUED_INPUT_TOUCH = 15,
+    FFR_QUEUED_INPUT_CANCEL_TOUCHES = 16
 } FFRQueuedInputType;
 
 enum { FFR_MAX_MONITOR_LAYOUTS = 16 };
@@ -58,6 +61,10 @@ typedef struct FFRQueuedInput {
     uint32_t toggleFlags;
     uint32_t width;
     uint32_t height;
+    FFRTouchPhase touchPhase;
+    FFRTouchContact touchContacts[FFR_MAX_TOUCH_CONTACTS];
+    size_t touchContactCount;
+    uint64_t touchGeneration;
     FFRMonitorLayout monitors[FFR_MAX_MONITOR_LAYOUTS];
     size_t monitorCount;
     uint64_t clipboardGeneration;
@@ -118,6 +125,10 @@ struct FFRSession {
     uint16_t pressedPointerButtons;
     uint16_t lastPointerX;
     uint16_t lastPointerY;
+    bool activeTouchContacts[FFR_MAX_TOUCH_CONTACTS];
+    int32_t nativeTouchContactIds[FFR_MAX_TOUCH_CONTACTS];
+    uint16_t lastTouchX[FFR_MAX_TOUCH_CONTACTS];
+    uint16_t lastTouchY[FFR_MAX_TOUCH_CONTACTS];
     pthread_cond_t decisionCondition;
     bool waitingForCertificate;
     bool certificateDecisionReady;
@@ -170,6 +181,13 @@ struct FFRSession {
     bool displayControlActivated;
     RdpgfxClientContext *graphicsPipeline;
     bool graphicsPipelineActive;
+    pthread_mutex_t rdpeiMutex;
+    RdpeiClientContext *rdpei;
+    bool rdpeiEnabled;
+    atomic_bool rdpeiReady;
+    atomic_bool rdpeiSuspended;
+    atomic_bool rdpeiQuarantined;
+    atomic_uint_fast64_t rdpeiGeneration;
     bool hasPendingResize;
     uint32_t pendingResizeWidth;
     uint32_t pendingResizeHeight;
@@ -218,6 +236,9 @@ bool FFRSendClipboardFileRequest(FFRSession *session,
 bool FFRSendClipboardLock(FFRSession *session, uint64_t generation);
 bool FFRSendClipboardUnlock(FFRSession *session, uint64_t generation);
 void FFRClearClipboardState(FFRSession *session);
+void FFRRefreshRDPEIReady(FFRSession *session);
+void FFRReleaseActiveTouchesOnOwnerThread(FFRSession *session);
+FFRResult FFRSessionRequestTouchCancellation(FFRSession *session);
 size_t FFRClipboardUTF16Length(const BYTE *data, UINT32 byteLength);
 bool FFRClipboardFormatAllowed(const FFRSession *session,
                                FFRClipboardFormatKind format,

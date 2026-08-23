@@ -72,6 +72,7 @@ openh264_source="$source_root/openh264"
 freerdp_source="$source_root/freerdp"
 freerdp_patch="$project_root/third-party/patches/freerdp-drive-canonical-containment.patch"
 freerdp_crypto_patch="$project_root/third-party/patches/freerdp-skip-legacy-provider-with-internal-md4.patch"
+freerdp_rdpei_ready_patch="$project_root/third-party/patches/freerdp-rdpei-ready-state.patch"
 openssl_prefix="$artifact_root/openssl"
 openh264_prefix="$artifact_root/openh264"
 freerdp_prefix="$artifact_root/freerdp"
@@ -80,7 +81,7 @@ stamp_file="$artifact_root/build-manifest.txt"
 
 expected_manifest=$(cat <<EOF
 platform=$platform
-build_recipe=22
+build_recipe=24
 deployment_target=14.0
 system_processor=$system_processor
 xcode_version=$xcode_version
@@ -105,6 +106,7 @@ channel_printer=OFF
 channel_rail=ON
 channel_rdpdr=ON
 channel_rdpgfx=ON
+channel_rdpei=ON
 channel_rdpsnd=ON
 channel_smartcard=OFF
 with_cups=OFF
@@ -217,6 +219,15 @@ else
     exit 1
 fi
 
+if git -C "$freerdp_source" apply --reverse --check "$freerdp_rdpei_ready_patch" 2>/dev/null; then
+    : # already applied in this local checkout
+elif git -C "$freerdp_source" apply --check "$freerdp_rdpei_ready_patch"; then
+    git -C "$freerdp_source" apply "$freerdp_rdpei_ready_patch"
+else
+    echo "error: FreeRDP RDPEI ready-state patch does not apply cleanly" >&2
+    exit 1
+fi
+
 openssl_stamp="$openssl_prefix/.farframe-build-commit"
 openssl_expected_stamp="$FARFRAME_OPENSSL_COMMIT $platform deployment-target-14.0 xcode-build-$xcode_build explicit-sdk-$macos_sdk_version logical-prefix-/openssl no-legacy no-module build-path-prefix-map"
 if [ ! -f "$openssl_stamp" ] || [ "$(cat "$openssl_stamp")" != "$openssl_expected_stamp" ]; then
@@ -324,7 +335,7 @@ MACOSX_DEPLOYMENT_TARGET=14.0 "$cmake_bin" \
     -DCHANNEL_RDPDR=ON \
     -DCHANNEL_RDPEAR=OFF \
     -DCHANNEL_RDPECAM=OFF \
-    -DCHANNEL_RDPEI=OFF \
+    -DCHANNEL_RDPEI=ON \
     -DCHANNEL_RDPEMSC=OFF \
     -DCHANNEL_RDPEWA=OFF \
     -DCHANNEL_RDPGFX=ON \

@@ -611,6 +611,15 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
     var sessionIsConnected = false {
         didSet { remoteCanvas?.sessionIsConnected = sessionIsConnected }
     }
+    var rdpeiTouchReady = false {
+        didSet { remoteCanvas?.rdpeiTouchReady = rdpeiTouchReady }
+    }
+    var trackpadApplicationGestureConfiguration: TrackpadApplicationGestureConfiguration = .default {
+        didSet {
+            remoteCanvas?.trackpadApplicationGestureConfiguration =
+                trackpadApplicationGestureConfiguration
+        }
+    }
     var sessionIdentity: RemoteSessionWindowIdentity? {
         didSet {
             let title = displayedSessionTitle
@@ -833,6 +842,8 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
         canvas.enhancedCaptureEnabled = enhancedCaptureEnabled
         canvas.enhancedCapturePermissionGranted = enhancedCapturePermissionGranted
         canvas.sessionIsConnected = sessionIsConnected
+        canvas.rdpeiTouchReady = rdpeiTouchReady
+        canvas.trackpadApplicationGestureConfiguration = trackpadApplicationGestureConfiguration
         canvas.onInput = onInput
         canvas.onViewportResize = { [weak self] size in
             guard let self,

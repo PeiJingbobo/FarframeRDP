@@ -107,6 +107,11 @@ private enum ConnectionWorkerEvent: Sendable {
     case clipboardFilesFailed(UInt64)
     case clipboardTransferProgress(UInt64?, ClipboardTransferProgress?)
     case displayControlReady
+    case rdpeiChannelConnected
+    case rdpeiReady
+    case rdpeiSuspended
+    case rdpeiResumed
+    case rdpeiChannelDisconnected
     case failed(ConnectionFailure)
     case finished
 }
@@ -279,6 +284,7 @@ struct ConnectionChannelOptions: Equatable, Sendable {
     var redirectedDirectoryPath: String?
     var gateway: ConnectionGatewayOptions?
     var remoteApp: ConnectionRemoteAppOptions?
+    var rdpeiTouch: Bool = false
 
     static let defaults = ConnectionChannelOptions(
         dynamicResolution: true,
@@ -476,6 +482,7 @@ private final class ConnectionWorker: @unchecked Sendable {
             return
         }
         let result: FFRResult
+        var touchPhaseName: String?
         switch command {
         case let .scanCode(scanCode, down, repeatKey):
             result = FFRSessionSendScanCode(current, scanCode, down, repeatKey)
@@ -505,6 +512,30 @@ private final class ConnectionWorker: @unchecked Sendable {
                 position.x,
                 position.y
             )
+        case let .touch(phase, contacts):
+            touchPhaseName = phase.diagnosticName
+            let nativePhase: FFRTouchPhase
+            switch phase {
+            case .began: nativePhase = FFR_TOUCH_PHASE_BEGIN
+            case .changed: nativePhase = FFR_TOUCH_PHASE_UPDATE
+            case .ended: nativePhase = FFR_TOUCH_PHASE_END
+            case .cancelled: nativePhase = FFR_TOUCH_PHASE_CANCEL
+            }
+            let nativeContacts = contacts.map { contact in
+                FFRTouchContact(
+                    id: contact.id,
+                    x: contact.position.x,
+                    y: contact.position.y
+                )
+            }
+            result = nativeContacts.withUnsafeBufferPointer { buffer in
+                FFRSessionSendTouchContacts(
+                    current,
+                    nativePhase,
+                    buffer.baseAddress,
+                    buffer.count
+                )
+            }
         case let .synchronizeLocks(capsLock, numLock, scrollLock):
             result = FFRSessionSynchronizeLocks(
                 current,
@@ -542,7 +573,20 @@ private final class ConnectionWorker: @unchecked Sendable {
         }
         if result == FFR_RESULT_INPUT_QUEUE_FULL {
             _ = FFRSessionReleaseAllInput(current)
+        } else if let touchPhaseName, result != FFR_RESULT_OK {
+            FarframeLog.logger(for: .input).error(
+                "RDPEI touch enqueue failed phase=\(touchPhaseName, privacy: .public) result=\(result.rawValue, privacy: .public)"
+            )
         }
+#if DEBUG
+        if result == FFR_RESULT_OK,
+           let touchPhaseName,
+           touchPhaseName != RemoteTouchPhase.changed.diagnosticName {
+            FarframeLog.logger(for: .input).debug(
+                "RDPEI application gesture phase=\(touchPhaseName, privacy: .public)"
+            )
+        }
+#endif
         lock.unlock()
     }
 
@@ -1299,6 +1343,16 @@ private final class ConnectionWorker: @unchecked Sendable {
             break
         case FFR_EVENT_DISPLAY_CONTROL_READY:
             handler(id, .displayControlReady)
+        case FFR_EVENT_RDPEI_CHANNEL_CONNECTED:
+            handler(id, .rdpeiChannelConnected)
+        case FFR_EVENT_RDPEI_READY:
+            handler(id, .rdpeiReady)
+        case FFR_EVENT_RDPEI_SUSPENDED:
+            handler(id, .rdpeiSuspended)
+        case FFR_EVENT_RDPEI_RESUMED:
+            handler(id, .rdpeiResumed)
+        case FFR_EVENT_RDPEI_CHANNEL_DISCONNECTED:
+            handler(id, .rdpeiChannelDisconnected)
         case FFR_EVENT_FAILED:
             lock.lock()
             attemptFailure = ConnectionFailure(
@@ -1581,6 +1635,7 @@ private final class ConnectionWorker: @unchecked Sendable {
                                         microphoneDeviceName: microphoneDeviceName.isEmpty
                                             ? nil
                                             : microphoneDeviceNameCString,
+                                        rdpeiTouch: self.channelOptions.rdpeiTouch,
                                         redirectedDirectoryPath: directoryPath,
                                         gatewayHostname: gatewayHost,
                                         gatewayPort: gatewayPort,
@@ -1740,6 +1795,13 @@ final class SessionCoordinator: ObservableObject {
     @Published private(set) var certificateChallenge: CertificateChallenge?
     @Published private(set) var failure: ConnectionFailure?
     @Published private(set) var clipboardTransferProgress: ClipboardTransferProgress?
+    @Published private(set) var rdpeiChannelConnected = false
+    @Published private(set) var rdpeiReady = false
+    @Published private(set) var rdpeiSuspended = false
+
+    var rdpeiTouchIsUsable: Bool {
+        rdpeiReady && !rdpeiSuspended
+    }
 
     var onDesktopSizeChange: (@MainActor (RemoteDesktopSize) -> Void)?
     var onFrameUpdate: (@MainActor (
@@ -1822,8 +1884,16 @@ final class SessionCoordinator: ObservableObject {
         certificateChallenge = nil
         failure = nil
         displayControlReady = false
+        rdpeiChannelConnected = false
+        rdpeiReady = false
+        rdpeiSuspended = false
         remoteClipboardGeneration = 0
         activeChannelOptions = channelOptions
+        if channelOptions.rdpeiTouch {
+            FarframeLog.logger(for: .channel).info(
+                "RDPEI channel requested; contactsEnabled=pending"
+            )
+        }
         pendingRemoteClipboard = nil
         pendingRemoteFiles = nil
         remoteFileConfirmationPolicy.reset()
@@ -2120,6 +2190,32 @@ final class SessionCoordinator: ObservableObject {
             if phase == .connected {
                 onDynamicResolutionReady?()
             }
+        case .rdpeiChannelConnected:
+            rdpeiChannelConnected = true
+            FarframeLog.logger(for: .channel).info(
+                "RDPEI channel connected; contactsEnabled=false"
+            )
+        case .rdpeiReady:
+            rdpeiReady = true
+            rdpeiSuspended = false
+            FarframeLog.logger(for: .channel).info(
+                "RDPEI SC_READY/CS_READY complete; contactsEnabled=true"
+            )
+        case .rdpeiSuspended:
+            rdpeiSuspended = true
+            FarframeLog.logger(for: .channel).info(
+                "RDPEI touch suspended by server; contactsEnabled=false"
+            )
+        case .rdpeiResumed:
+            rdpeiSuspended = false
+            FarframeLog.logger(for: .channel).info(
+                "RDPEI touch resumed by server; contactsEnabled=true"
+            )
+        case .rdpeiChannelDisconnected:
+            rdpeiReady = false
+            rdpeiSuspended = false
+            rdpeiChannelConnected = false
+            FarframeLog.logger(for: .channel).info("RDPEI channel disconnected")
         case let .failed(failure):
             self.failure = failure
             transition(id: id, to: .failed)
@@ -2133,6 +2229,9 @@ final class SessionCoordinator: ObservableObject {
             clipboardTransferProgress = nil
             certificateChallenge = nil
             displayControlReady = false
+            rdpeiChannelConnected = false
+            rdpeiReady = false
+            rdpeiSuspended = false
             if stateMachine.finish(sessionID: id) {
                 phase = stateMachine.phase
             }

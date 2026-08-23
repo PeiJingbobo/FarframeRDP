@@ -5,6 +5,7 @@
 #include <freerdp/channels/audin.h>
 #include <freerdp/channels/disp.h>
 #include <freerdp/channels/rdpsnd.h>
+#include <freerdp/channels/rdpei.h>
 #include <freerdp/error.h>
 #include <freerdp/input.h>
 #include <freerdp/rail.h>
@@ -377,7 +378,19 @@ static FFRResult FFREnqueueInput(FFRSession *session,
         session->inputQueueCount = 0U;
     }
 
-    if (count > FFR_INPUT_QUEUE_CAPACITY - session->inputQueueCount) {
+    bool canCoalesceTouchUpdate = false;
+    if (count == 1U && events[0].type == FFR_QUEUED_INPUT_TOUCH &&
+        events[0].touchPhase == FFR_TOUCH_PHASE_UPDATE &&
+        session->inputQueueCount > 0U) {
+        const size_t tail = (session->inputQueueHead + session->inputQueueCount - 1U) %
+                            FFR_INPUT_QUEUE_CAPACITY;
+        const FFRQueuedInput *pending = &session->inputQueue[tail];
+        canCoalesceTouchUpdate = pending->type == FFR_QUEUED_INPUT_TOUCH &&
+            pending->touchPhase == FFR_TOUCH_PHASE_UPDATE &&
+            pending->touchGeneration == events[0].touchGeneration;
+    }
+    if (count > FFR_INPUT_QUEUE_CAPACITY - session->inputQueueCount &&
+        !canCoalesceTouchUpdate) {
         pthread_mutex_unlock(&session->inputMutex);
         return FFR_RESULT_INPUT_QUEUE_FULL;
     }
@@ -393,11 +406,85 @@ static FFRResult FFREnqueueInput(FFRSession *session,
                 continue;
             }
         }
+        if (event->type == FFR_QUEUED_INPUT_TOUCH &&
+            event->touchPhase == FFR_TOUCH_PHASE_UPDATE &&
+            session->inputQueueCount > 0U) {
+            const size_t tail = (session->inputQueueHead + session->inputQueueCount - 1U) %
+                                FFR_INPUT_QUEUE_CAPACITY;
+            FFRQueuedInput *pending = &session->inputQueue[tail];
+            if (pending->type == FFR_QUEUED_INPUT_TOUCH &&
+                pending->touchPhase == FFR_TOUCH_PHASE_UPDATE &&
+                pending->touchGeneration == event->touchGeneration) {
+                for (size_t incoming = 0U;
+                     incoming < event->touchContactCount;
+                     incoming += 1U) {
+                    const FFRTouchContact contact = event->touchContacts[incoming];
+                    bool replaced = false;
+                    for (size_t existing = 0U;
+                         existing < pending->touchContactCount;
+                         existing += 1U) {
+                        if (pending->touchContacts[existing].id == contact.id) {
+                            pending->touchContacts[existing] = contact;
+                            replaced = true;
+                            break;
+                        }
+                    }
+                    if (!replaced &&
+                        pending->touchContactCount < FFR_MAX_TOUCH_CONTACTS) {
+                        pending->touchContacts[pending->touchContactCount] = contact;
+                        pending->touchContactCount += 1U;
+                    }
+                }
+                continue;
+            }
+        }
         const size_t tail = (session->inputQueueHead + session->inputQueueCount) %
                             FFR_INPUT_QUEUE_CAPACITY;
         session->inputQueue[tail] = *event;
         session->inputQueueCount += 1U;
     }
+    (void)SetEvent(session->inputEvent);
+    pthread_mutex_unlock(&session->inputMutex);
+    return FFR_RESULT_OK;
+}
+
+FFRResult FFRSessionRequestTouchCancellation(FFRSession *session)
+{
+    if (session == NULL ||
+        !atomic_load_explicit(&session->inputEnabled, memory_order_acquire)) {
+        return FFR_RESULT_INVALID_STATE;
+    }
+    if (pthread_mutex_lock(&session->inputMutex) != 0) {
+        return FFR_RESULT_INVALID_STATE;
+    }
+    size_t preserved = 0U;
+    for (size_t read = 0U; read < session->inputQueueCount; read += 1U) {
+        const size_t source = (session->inputQueueHead + read) %
+                              FFR_INPUT_QUEUE_CAPACITY;
+        if (session->inputQueue[source].type == FFR_QUEUED_INPUT_TOUCH) {
+            continue;
+        }
+        const size_t destination = (session->inputQueueHead + preserved) %
+                                   FFR_INPUT_QUEUE_CAPACITY;
+        if (destination != source) {
+            session->inputQueue[destination] = session->inputQueue[source];
+        }
+        preserved += 1U;
+    }
+    session->inputQueueCount = preserved;
+    if (session->inputQueueCount >= FFR_INPUT_QUEUE_CAPACITY) {
+        pthread_mutex_unlock(&session->inputMutex);
+        /* A full non-touch queue leaves no safe slot for touch cancellation.
+           Fall back to the existing emergency release, which replaces pending
+           input and is processed by the owner thread. */
+        return FFRSessionReleaseAllInput(session);
+    }
+    const size_t tail = (session->inputQueueHead + session->inputQueueCount) %
+                        FFR_INPUT_QUEUE_CAPACITY;
+    session->inputQueue[tail] = (FFRQueuedInput) {
+        .type = FFR_QUEUED_INPUT_CANCEL_TOUCHES,
+    };
+    session->inputQueueCount += 1U;
     (void)SetEvent(session->inputEvent);
     pthread_mutex_unlock(&session->inputMutex);
     return FFR_RESULT_OK;
@@ -484,6 +571,39 @@ FFRResult FFRSessionSendPointerWheel(FFRSession *session,
         .wheelDelta = delta,
         .horizontal = horizontal,
     };
+    return FFREnqueueInput(session, &event, 1U, false);
+}
+
+FFRResult FFRSessionSendTouchContacts(FFRSession *session,
+                                      FFRTouchPhase phase,
+                                      const FFRTouchContact *contacts,
+                                      size_t count)
+{
+    if (session == NULL || contacts == NULL || count == 0U ||
+        count > FFR_MAX_TOUCH_CONTACTS ||
+        phase < FFR_TOUCH_PHASE_BEGIN || phase > FFR_TOUCH_PHASE_CANCEL) {
+        return FFR_RESULT_INVALID_ARGUMENT;
+    }
+    bool seen[FFR_MAX_TOUCH_CONTACTS] = { false };
+    FFRQueuedInput event = {
+        .type = FFR_QUEUED_INPUT_TOUCH,
+        .touchPhase = phase,
+        .touchContactCount = count,
+    };
+    const uint64_t generation = atomic_load_explicit(
+        &session->rdpeiGeneration, memory_order_acquire);
+    for (size_t index = 0U; index < count; index += 1U) {
+        if (contacts[index].id >= FFR_MAX_TOUCH_CONTACTS || seen[contacts[index].id]) {
+            return FFR_RESULT_INVALID_ARGUMENT;
+        }
+        seen[contacts[index].id] = true;
+        event.touchContacts[index] = contacts[index];
+    }
+    event.touchGeneration = generation;
+    if (!atomic_load_explicit(&session->rdpeiReady, memory_order_acquire) ||
+        atomic_load_explicit(&session->rdpeiSuspended, memory_order_acquire)) {
+        return FFR_RESULT_INVALID_STATE;
+    }
     return FFREnqueueInput(session, &event, 1U, false);
 }
 
@@ -894,9 +1014,60 @@ static bool FFRSendPointerButton(rdpInput *input,
     }
 }
 
+void FFRReleaseActiveTouchesOnOwnerThread(FFRSession *session)
+{
+    if (session == NULL) {
+        return;
+    }
+    if (pthread_mutex_lock(&session->rdpeiMutex) != 0) {
+        return;
+    }
+    bool deliveryFailed = false;
+    const bool suspended = atomic_load_explicit(&session->rdpeiSuspended,
+                                                memory_order_acquire);
+    for (uint8_t id = 0U; id < FFR_MAX_TOUCH_CONTACTS; id += 1U) {
+        if (!session->activeTouchContacts[id]) {
+            continue;
+        }
+        if (!suspended && session->rdpei != NULL &&
+            session->rdpei->TouchCancel != NULL &&
+            atomic_load_explicit(&session->rdpeiReady, memory_order_acquire)) {
+            INT32 contactId = -1;
+            const UINT result = session->rdpei->TouchCancel(
+                session->rdpei, id, session->lastTouchX[id],
+                session->lastTouchY[id], &contactId);
+            if (result != 0U || contactId < 0 ||
+                contactId != session->nativeTouchContactIds[id]) {
+                deliveryFailed = true;
+            }
+        } else if (!suspended && session->rdpei != NULL &&
+                   atomic_load_explicit(&session->rdpeiReady,
+                                        memory_order_acquire)) {
+            deliveryFailed = true;
+        }
+        session->activeTouchContacts[id] = false;
+        session->nativeTouchContactIds[id] = -1;
+    }
+    if (deliveryFailed) {
+        /* A failed forced release makes the channel unsafe for subsequent
+           contacts. Keep the desktop session alive, but require a fresh RDPEI
+           ready generation before accepting more touch input. */
+        atomic_store_explicit(&session->rdpeiReady, false, memory_order_release);
+        atomic_store_explicit(&session->rdpeiQuarantined, true,
+                              memory_order_release);
+        (void)atomic_fetch_add_explicit(&session->rdpeiGeneration, 1U,
+                                        memory_order_acq_rel);
+    }
+    pthread_mutex_unlock(&session->rdpeiMutex);
+}
+
 void FFRReleasePressedInputOnOwnerThread(FFRSession *session)
 {
-    if (session == NULL || session->instance == NULL ||
+    if (session == NULL) {
+        return;
+    }
+    FFRReleaseActiveTouchesOnOwnerThread(session);
+    if (session->instance == NULL ||
         session->instance->context == NULL || session->instance->context->input == NULL) {
         return;
     }
@@ -917,6 +1088,108 @@ void FFRReleasePressedInputOnOwnerThread(FFRSession *session)
             session->pressedPointerButtons &= (uint16_t)~bit;
         }
     }
+}
+
+static bool FFRProcessTouchContact(FFRSession *session,
+                                   FFRTouchPhase phase,
+                                   const FFRTouchContact *touchContact)
+{
+    if (session == NULL || touchContact == NULL || session->rdpei == NULL) {
+        return false;
+    }
+    const uint8_t id = touchContact->id;
+    if (id >= FFR_MAX_TOUCH_CONTACTS) {
+        return false;
+    }
+    const bool active = session->activeTouchContacts[id];
+    if ((phase == FFR_TOUCH_PHASE_BEGIN && active) ||
+        (phase != FFR_TOUCH_PHASE_BEGIN && !active)) {
+        return false;
+    }
+
+    INT32 contactId = -1;
+    UINT result = 1U;
+    switch (phase) {
+    case FFR_TOUCH_PHASE_BEGIN:
+        if (session->rdpei->TouchBegin == NULL) {
+            return false;
+        }
+        result = session->rdpei->TouchBegin(session->rdpei, id,
+                                            touchContact->x,
+                                            touchContact->y, &contactId);
+        break;
+    case FFR_TOUCH_PHASE_UPDATE:
+        if (session->rdpei->TouchUpdate == NULL) {
+            return false;
+        }
+        result = session->rdpei->TouchUpdate(session->rdpei, id,
+                                             touchContact->x,
+                                             touchContact->y, &contactId);
+        break;
+    case FFR_TOUCH_PHASE_END:
+        if (session->rdpei->TouchEnd == NULL) {
+            return false;
+        }
+        result = session->rdpei->TouchEnd(session->rdpei, id,
+                                          touchContact->x,
+                                          touchContact->y, &contactId);
+        break;
+    case FFR_TOUCH_PHASE_CANCEL:
+        if (session->rdpei->TouchCancel == NULL) {
+            return false;
+        }
+        result = session->rdpei->TouchCancel(session->rdpei, id,
+                                             touchContact->x,
+                                             touchContact->y, &contactId);
+        break;
+    default:
+        return false;
+    }
+    if (result != 0U || contactId < 0 ||
+        (phase != FFR_TOUCH_PHASE_BEGIN &&
+         session->nativeTouchContactIds[id] != contactId)) {
+        return false;
+    }
+    session->lastTouchX[id] = touchContact->x;
+    session->lastTouchY[id] = touchContact->y;
+    session->activeTouchContacts[id] =
+        phase == FFR_TOUCH_PHASE_BEGIN || phase == FFR_TOUCH_PHASE_UPDATE;
+    session->nativeTouchContactIds[id] = session->activeTouchContacts[id]
+        ? contactId
+        : -1;
+    return true;
+}
+
+static bool FFRProcessTouchEvent(FFRSession *session, const FFRQueuedInput *event)
+{
+    if (pthread_mutex_lock(&session->rdpeiMutex) != 0) {
+        return false;
+    }
+    if (session->rdpei == NULL ||
+        !atomic_load_explicit(&session->rdpeiReady, memory_order_acquire) ||
+        atomic_load_explicit(&session->rdpeiSuspended, memory_order_acquire) ||
+        atomic_load_explicit(&session->rdpeiQuarantined, memory_order_acquire) ||
+        event->touchGeneration != atomic_load_explicit(
+            &session->rdpeiGeneration, memory_order_acquire)) {
+        /* Channel teardown, suspend and reconnect race with queued input. These
+           stale batches are intentionally dropped and must not fail the RDP session. */
+        pthread_mutex_unlock(&session->rdpeiMutex);
+        return true;
+    }
+    if (event->touchContactCount == 0U ||
+        event->touchContactCount > FFR_MAX_TOUCH_CONTACTS) {
+        pthread_mutex_unlock(&session->rdpeiMutex);
+        return false;
+    }
+    for (size_t index = 0U; index < event->touchContactCount; index += 1U) {
+        if (!FFRProcessTouchContact(session, event->touchPhase,
+                                    &event->touchContacts[index])) {
+            pthread_mutex_unlock(&session->rdpeiMutex);
+            return false;
+        }
+    }
+    pthread_mutex_unlock(&session->rdpeiMutex);
+    return true;
 }
 
 static bool FFRProcessInputEvent(FFRSession *session, const FFRQueuedInput *event)
@@ -974,7 +1247,13 @@ static bool FFRProcessInputEvent(FFRSession *session, const FFRQueuedInput *even
     case FFR_QUEUED_INPUT_RELEASE_ALL:
         FFRReleasePressedInputOnOwnerThread(session);
         return true;
+    case FFR_QUEUED_INPUT_CANCEL_TOUCHES:
+        FFRReleaseActiveTouchesOnOwnerThread(session);
+        return true;
     case FFR_QUEUED_INPUT_RESIZE:
+        FFRReleaseActiveTouchesOnOwnerThread(session);
+        (void)atomic_fetch_add_explicit(&session->rdpeiGeneration, 1U,
+                                        memory_order_acq_rel);
         memcpy(session->pendingMonitorLayout, event->monitors,
                event->monitorCount * sizeof(FFRMonitorLayout));
         session->pendingMonitorCount = event->monitorCount;
@@ -1000,6 +1279,8 @@ static bool FFRProcessInputEvent(FFRSession *session, const FFRQueuedInput *even
         return FFRSendClipboardLock(session, event->clipboardGeneration);
     case FFR_QUEUED_INPUT_CLIPBOARD_UNLOCK:
         return FFRSendClipboardUnlock(session, event->clipboardGeneration);
+    case FFR_QUEUED_INPUT_TOUCH:
+        return FFRProcessTouchEvent(session, event);
     default:
         return false;
     }
@@ -1014,7 +1295,9 @@ bool FFRProcessPendingInput(FFRSession *session)
     }
 
     bool result = true;
-    for (;;) {
+    size_t processed = 0U;
+    enum { FFR_INPUT_PROCESSING_BUDGET = 128 };
+    while (processed < FFR_INPUT_PROCESSING_BUDGET) {
         if (pthread_mutex_lock(&session->inputMutex) != 0) {
             return false;
         }
@@ -1027,8 +1310,15 @@ bool FFRProcessPendingInput(FFRSession *session)
         session->inputQueueHead = (session->inputQueueHead + 1U) % FFR_INPUT_QUEUE_CAPACITY;
         session->inputQueueCount -= 1U;
         pthread_mutex_unlock(&session->inputMutex);
+        processed += 1U;
 
         if (!FFRProcessInputEvent(session, &event)) {
+            if (event.type == FFR_QUEUED_INPUT_TOUCH) {
+                FFRReleaseActiveTouchesOnOwnerThread(session);
+                /* Malformed or rejected touch input is isolated to RDPEI. It
+                   must not tear down an otherwise healthy desktop session. */
+                continue;
+            }
             result = false;
         }
     }
@@ -1160,7 +1450,7 @@ FFRResult FFRSessionConfigure(FFRSession *session,
                                     clipboardFeatureMask) &&
         freerdp_settings_set_bool(target, FreeRDP_SupportDynamicChannels,
                                   enableGraphicsPipeline || settings->dynamicResolution ||
-                                      hasMicrophone) &&
+                                      hasMicrophone || settings->rdpeiTouch) &&
         freerdp_settings_set_bool(target, FreeRDP_SupportDisplayControl,
                                   settings->dynamicResolution) &&
         freerdp_settings_set_bool(target, FreeRDP_DynamicResolutionUpdate,
@@ -1249,6 +1539,10 @@ FFRResult FFRSessionConfigure(FFRSession *session,
         !FFRAddAudinChannel(target, settings->microphoneDeviceName)) {
         return FFR_RESULT_SETTINGS_FAILED;
     }
+    if (settings->rdpeiTouch &&
+        !FFRAddDynamicChannel(target, RDPEI_CHANNEL_NAME)) {
+        return FFR_RESULT_SETTINGS_FAILED;
+    }
     if (hasRemoteApp && !FFRAddStaticChannel(target, RAIL_SVC_CHANNEL_NAME)) {
         return FFR_RESULT_SETTINGS_FAILED;
     }
@@ -1271,6 +1565,16 @@ FFRResult FFRSessionConfigure(FFRSession *session,
     session->displayControlActivated = false;
     session->graphicsPipeline = NULL;
     session->graphicsPipelineActive = false;
+    session->rdpei = NULL;
+    session->rdpeiEnabled = settings->rdpeiTouch;
+    atomic_store_explicit(&session->rdpeiReady, false, memory_order_release);
+    atomic_store_explicit(&session->rdpeiSuspended, false, memory_order_release);
+    atomic_store_explicit(&session->rdpeiQuarantined, false, memory_order_release);
+    atomic_store_explicit(&session->rdpeiGeneration, 0U, memory_order_release);
+    memset(session->activeTouchContacts, 0, sizeof(session->activeTouchContacts));
+    for (size_t index = 0U; index < FFR_MAX_TOUCH_CONTACTS; index += 1U) {
+        session->nativeTouchContactIds[index] = -1;
+    }
     session->hasPendingResize = false;
     session->pendingResizeWidth = 0U;
     session->pendingResizeHeight = 0U;
@@ -1385,6 +1689,7 @@ FFRResult FFRSessionConnect(FFRSession *session)
             failure = FFRMapConnectionFailure(nativeError);
             break;
         }
+        FFRRefreshRDPEIReady(session);
     }
 
     atomic_store_explicit(&session->inputEnabled, false, memory_order_release);
@@ -1465,4 +1770,32 @@ bool FFRSessionGraphicsPipelineRequested(const FFRSession *session)
            session->instance->context->settings != NULL &&
            freerdp_settings_get_bool(session->instance->context->settings,
                                      FreeRDP_SupportGraphicsPipeline);
+}
+
+bool FFRSessionRDPEIRequested(const FFRSession *session)
+{
+    return session != NULL && session->rdpeiEnabled;
+}
+
+bool FFRSessionRDPEIAvailable(const FFRSession *session)
+{
+    if (session == NULL ||
+        pthread_mutex_lock((pthread_mutex_t *)&session->rdpeiMutex) != 0) {
+        return false;
+    }
+    const bool available = session->rdpei != NULL;
+    pthread_mutex_unlock((pthread_mutex_t *)&session->rdpeiMutex);
+    return available;
+}
+
+bool FFRSessionRDPEIReady(const FFRSession *session)
+{
+    return session != NULL &&
+           atomic_load_explicit(&session->rdpeiReady, memory_order_acquire);
+}
+
+bool FFRSessionRDPEISuspended(const FFRSession *session)
+{
+    return session != NULL &&
+           atomic_load_explicit(&session->rdpeiSuspended, memory_order_acquire);
 }

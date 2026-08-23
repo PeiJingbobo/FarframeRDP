@@ -27,7 +27,7 @@ static void RecordEvent(FFRSession *session, const FFREvent *event, void *userCo
 
 - (void)testBridgeAndFreeRDPVersions
 {
-    XCTAssertEqual(FFRBridgeABIVersion(), 15U);
+    XCTAssertEqual(FFRBridgeABIVersion(), 18U);
     XCTAssertEqual(strcmp(FFRFreeRDPVersion(), "3.30.0"), 0);
     XCTAssertTrue(strlen(FFRFreeRDPBuildRevision()) > 0);
 }
@@ -82,6 +82,7 @@ static void RecordEvent(FFRSession *session, const FFREvent *event, void *userCo
         .audioPlayback = true,
         .microphoneRedirection = false,
         .microphoneDeviceName = NULL,
+        .rdpeiTouch = false,
         .redirectedDirectoryPath = NULL,
         .gatewayHostname = NULL,
         .gatewayPort = 0,
@@ -92,6 +93,8 @@ static void RecordEvent(FFRSession *session, const FFREvent *event, void *userCo
     };
     XCTAssertEqual(FFRSessionConfigure(session, &valid), FFR_RESULT_OK);
     XCTAssertTrue(FFRSessionGraphicsPipelineRequested(session));
+    XCTAssertFalse(FFRSessionRDPEIRequested(session));
+    XCTAssertFalse(FFRSessionRDPEIAvailable(session));
     XCTAssertEqual(FFRSessionResolveCertificate(session, FFR_CERTIFICATE_REJECT),
                    FFR_RESULT_INVALID_STATE);
 
@@ -111,6 +114,54 @@ static void RecordEvent(FFRSession *session, const FFREvent *event, void *userCo
     invalid.certificateStorePath = NULL;
     XCTAssertEqual(FFRSessionConfigure(session, &invalid), FFR_RESULT_INVALID_ARGUMENT);
 
+    XCTAssertEqual(FFRSessionDestroy(&session), FFR_RESULT_OK);
+}
+
+- (void)testRDPEIChannelIsExplicitlyOptIn
+{
+    FFRSession *session = NULL;
+    XCTAssertEqual(FFRSessionCreate(NULL, NULL, &session), FFR_RESULT_OK);
+
+    const FFRConnectionSettings settings = {
+        .hostname = "example.invalid",
+        .port = 3389,
+        .username = "test-user",
+        .domain = "",
+        .password = "",
+        .certificateStorePath = "/tmp/farframe-rdp-bridge-tests",
+        .dynamicResolution = false,
+        .clipboardText = false,
+        .audioPlayback = false,
+        .microphoneRedirection = false,
+        .microphoneDeviceName = NULL,
+        .rdpeiTouch = true,
+        .redirectedDirectoryPath = NULL,
+        .gatewayHostname = NULL,
+        .gatewayPort = 0,
+        .gatewayUseSameCredentials = true,
+    };
+
+    XCTAssertEqual(FFRSessionConfigure(session, &settings), FFR_RESULT_OK);
+    XCTAssertTrue(FFRSessionRDPEIRequested(session));
+    XCTAssertFalse(FFRSessionRDPEIAvailable(session));
+    XCTAssertFalse(FFRSessionRDPEIReady(session));
+    XCTAssertFalse(FFRSessionRDPEISuspended(session));
+
+    const FFRTouchContact contacts[] = {
+        { .id = 0, .x = 100, .y = 100 },
+        { .id = 1, .x = 140, .y = 100 },
+    };
+    XCTAssertEqual(FFRSessionSendTouchContacts(
+        session, FFR_TOUCH_PHASE_BEGIN, contacts, 2), FFR_RESULT_INVALID_STATE);
+    XCTAssertEqual(FFRSessionSendTouchContacts(
+        session, (FFRTouchPhase)0, contacts, 2), FFR_RESULT_INVALID_ARGUMENT);
+    const FFRTouchContact duplicateContacts[] = {
+        { .id = 0, .x = 100, .y = 100 },
+        { .id = 0, .x = 140, .y = 100 },
+    };
+    XCTAssertEqual(FFRSessionSendTouchContacts(
+        session, FFR_TOUCH_PHASE_BEGIN, duplicateContacts, 2),
+        FFR_RESULT_INVALID_ARGUMENT);
     XCTAssertEqual(FFRSessionDestroy(&session), FFR_RESULT_OK);
 }
 
@@ -259,6 +310,12 @@ static void RecordEvent(FFRSession *session, const FFREvent *event, void *userCo
     XCTAssertEqual(FFRSessionDestroy(NULL), FFR_RESULT_OK);
     XCTAssertFalse(FFRSessionIsCancellationRequested(NULL));
     XCTAssertFalse(FFRSessionOwnsCurrentThread(NULL));
+    XCTAssertFalse(FFRSessionRDPEIRequested(NULL));
+    XCTAssertFalse(FFRSessionRDPEIAvailable(NULL));
+    XCTAssertFalse(FFRSessionRDPEIReady(NULL));
+    XCTAssertFalse(FFRSessionRDPEISuspended(NULL));
+    XCTAssertEqual(FFRSessionSendTouchContacts(
+        NULL, FFR_TOUCH_PHASE_BEGIN, NULL, 0), FFR_RESULT_INVALID_ARGUMENT);
     XCTAssertEqual(FFRSessionNegotiatedSecurityProtocol(NULL),
                    FFR_SECURITY_PROTOCOL_UNKNOWN);
 }

@@ -24,6 +24,21 @@ typedef enum FFRResult {
     FFR_RESULT_INPUT_QUEUE_FULL = 9
 } FFRResult;
 
+typedef enum FFRTouchPhase {
+    FFR_TOUCH_PHASE_BEGIN = 1,
+    FFR_TOUCH_PHASE_UPDATE = 2,
+    FFR_TOUCH_PHASE_END = 3,
+    FFR_TOUCH_PHASE_CANCEL = 4
+} FFRTouchPhase;
+
+typedef struct FFRTouchContact {
+    uint8_t id;
+    uint16_t x;
+    uint16_t y;
+} FFRTouchContact;
+
+enum { FFR_MAX_TOUCH_CONTACTS = 10 };
+
 typedef enum FFRConnectionFailure {
     FFR_CONNECTION_FAILURE_NONE = 0,
     FFR_CONNECTION_FAILURE_DNS = 1,
@@ -66,7 +81,21 @@ typedef enum FFREventType {
     FFR_EVENT_DISCONNECTED = 9,
     FFR_EVENT_FAILED = 10,
     /// The negotiated display-control channel can now accept monitor layouts.
-    FFR_EVENT_DISPLAY_CONTROL_READY = 11
+    FFR_EVENT_DISPLAY_CONTROL_READY = 11,
+    /// The opt-in RDPEI dynamic channel opened and its borrowed client context
+    /// is available. This does not prove SC_READY negotiation or mean Farframe
+    /// has sent contacts.
+    FFR_EVENT_RDPEI_CHANNEL_CONNECTED = 12,
+    /// A previously connected RDPEI channel closed. The borrowed client context is
+    /// no longer valid after this callback returns.
+    FFR_EVENT_RDPEI_CHANNEL_DISCONNECTED = 13,
+    /// The server sent SC_READY and the client replied with CS_READY. Touch
+    /// input may now be submitted for this channel generation.
+    FFR_EVENT_RDPEI_READY = 14,
+    /// The server requested that the client stop sending touch contacts.
+    FFR_EVENT_RDPEI_SUSPENDED = 15,
+    /// The server resumed touch input. A new touch sequence may begin.
+    FFR_EVENT_RDPEI_RESUMED = 16
 } FFREventType;
 
 typedef struct FFRConnectionSettings {
@@ -108,6 +137,9 @@ typedef struct FFRConnectionSettings {
     bool microphoneRedirection;
     /// Optional audin device name. NULL or empty uses the backend default.
     const char *microphoneDeviceName;
+    /// Requests the standard RDPEI dynamic input channel. This E2 capability
+    /// switch is default-off and does not itself send any touch contacts.
+    bool rdpeiTouch;
     /// Optional, explicitly user-selected local directory to expose as a single
     /// RDP drive named "Farframe". NULL disables directory redirection. The
     /// bridge requires the path to resolve to an existing local directory.
@@ -357,6 +389,23 @@ FFRSecurityProtocol FFRSessionNegotiatedSecurityProtocol(const FFRSession *sessi
 /// exposes no FreeRDP pointer.
 bool FFRSessionGraphicsPipelineRequested(const FFRSession *session);
 
+/// Reports whether configuration requested the standard RDPEI dynamic channel.
+/// Call on the session owner thread. This diagnostic exposes no FreeRDP pointer.
+bool FFRSessionRDPEIRequested(const FFRSession *session);
+
+/// Reports whether the requested RDPEI channel is currently connected. Call on
+/// the session owner thread. The underlying context remains owned by FreeRDP
+/// and is never exposed.
+bool FFRSessionRDPEIAvailable(const FFRSession *session);
+
+/// Reports whether SC_READY/CS_READY completed for the current RDPEI channel.
+/// Safe to call from any thread while the session remains alive.
+bool FFRSessionRDPEIReady(const FFRSession *session);
+
+/// Reports whether the server has suspended RDPEI touch input for the current
+/// channel generation. Safe to call from any thread while the session remains alive.
+bool FFRSessionRDPEISuspended(const FFRSession *session);
+
 /// Atomically requests cancellation and wakes FreeRDP. May run on any thread
 /// while the caller guarantees that the session remains alive.
 FFRResult FFRSessionRequestCancellation(FFRSession *session);
@@ -388,6 +437,16 @@ FFRResult FFRSessionSendPointerWheel(FFRSession *session,
                                      bool horizontal,
                                      uint16_t x,
                                      uint16_t y);
+/// Enqueues one RDPEI touch phase as an atomic, bounded contact batch.
+///
+/// Contact identifiers are caller-owned in [0, FFR_MAX_TOUCH_CONTACTS). Begin
+/// must precede update/end/cancel. Values are copied and later submitted on the
+/// session owner thread. The call returns INVALID_STATE until the opt-in RDPEI
+/// channel is connected; the Bridge never falls back to mouse input.
+FFRResult FFRSessionSendTouchContacts(FFRSession *session,
+                                      FFRTouchPhase phase,
+                                      const FFRTouchContact *contacts,
+                                      size_t count);
 FFRResult FFRSessionSynchronizeLocks(FFRSession *session,
                                      bool capsLock,
                                      bool numLock,
