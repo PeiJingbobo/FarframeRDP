@@ -312,6 +312,7 @@ struct ConnectionLibraryView: View {
     @State private var deletionRequest: ProfileDeletionRequest?
     @State private var pendingConnection: PendingConnection?
     @State private var notice: UserNotice?
+    @State private var toolsInstallerPackage: ToolsInstallerPackage?
 
     init(libraryController: ProfileLibraryController = ProfileLibraryController()) {
         _libraryController = StateObject(wrappedValue: libraryController)
@@ -625,6 +626,11 @@ struct ConnectionLibraryView: View {
     }
 
     private func configureSession() {
+        let locatedToolsPackage = ToolsInstallerPackage.locate()
+        toolsInstallerPackage = locatedToolsPackage
+        remoteWindowManager.toolsInstallerPackageAvailable = locatedToolsPackage != nil
+        remoteWindowManager.toolsInstallerClipboardAvailable = false
+        remoteWindowManager.toolsConnectionState = sessionCoordinator.toolsConnectionState
         remoteWindowManager.shortcutPolicies = shortcutSettings.policies
         remoteWindowManager.trackpadApplicationGestureConfiguration =
             trackpadSettings.configuration
@@ -642,6 +648,12 @@ struct ConnectionLibraryView: View {
         }
         remoteWindowManager.onCancelClipboardFileTransfer = {
             sessionCoordinator.cancelClipboardFileTransfer()
+        }
+        remoteWindowManager.onCopyToolsInstallerToWindows = {
+            copyToolsInstallerToWindowsClipboard()
+        }
+        remoteWindowManager.onOpenToolsInstallerDirectory = {
+            openToolsInstallerDirectory()
         }
         sessionCoordinator.localClipboardContentProvider = {
             clipboardController.currentContent()
@@ -736,6 +748,9 @@ struct ConnectionLibraryView: View {
         sessionCoordinator.onDesktopSizeChange = { size in
             remoteWindowManager.announceDesktopSize(size)
         }
+        sessionCoordinator.onToolsConnectionStateChange = { state in
+            remoteWindowManager.toolsConnectionState = state
+        }
         sessionCoordinator.onDynamicResolutionReady = {
             remoteWindowManager.displayControlDidBecomeReady()
         }
@@ -760,7 +775,11 @@ struct ConnectionLibraryView: View {
         remoteWindowManager.onViewportResize = nil
         remoteWindowManager.onViewportLayout = nil
         remoteWindowManager.onCancelClipboardFileTransfer = nil
+        remoteWindowManager.onCopyToolsInstallerToWindows = nil
+        remoteWindowManager.onOpenToolsInstallerDirectory = nil
         sessionCoordinator.onDesktopSizeChange = nil
+        sessionCoordinator.onToolsConnectionStateChange = nil
+        remoteWindowManager.toolsConnectionState = .unavailable
         sessionCoordinator.onDynamicResolutionReady = nil
         sessionCoordinator.onFrameUpdate = nil
         sessionCoordinator.onCursorUpdate = nil
@@ -880,6 +899,8 @@ struct ConnectionLibraryView: View {
 
     private func handleSessionPhase(_ phase: SessionPhase) {
         remoteWindowManager.sessionIsConnected = phase == .connected
+        remoteWindowManager.toolsInstallerClipboardAvailable =
+            sessionCoordinator.canPublishClipboardFiles
         switch phase {
         case .connected:
             remoteWindowManager.openRemoteWindow()
@@ -900,6 +921,50 @@ struct ConnectionLibraryView: View {
         default:
             break
         }
+    }
+
+    private func validatedToolsInstallerPackage() -> ToolsInstallerPackage? {
+        guard let toolsInstallerPackage else { return nil }
+        do {
+            let package = try ToolsInstallerPackage.load(from: toolsInstallerPackage.directoryURL)
+            self.toolsInstallerPackage = package
+            return package
+        } catch {
+            self.toolsInstallerPackage = nil
+            remoteWindowManager.toolsInstallerPackageAvailable = false
+            showNotice(
+                title: "Tools 安装包不可用",
+                message: "安装包校验失败，请重新生成并启动应用。"
+            )
+            return nil
+        }
+    }
+
+    private func copyToolsInstallerToWindowsClipboard() {
+        guard sessionCoordinator.canPublishClipboardFiles else {
+            showNotice(
+                title: "无法复制到 Windows",
+                message: "当前会话未启用从 Mac 到 Windows 的文件剪贴板。请在连接配置中启用剪贴板、文件以及 Mac 到 Windows 传输。"
+            )
+            return
+        }
+        guard let package = validatedToolsInstallerPackage(),
+              clipboardController.copyLocalFiles([package.installerURL]) else {
+            showNotice(
+                title: "无法复制安装包",
+                message: "无法把 MSI 写入文件剪贴板，请检查安装包后重试。"
+            )
+            return
+        }
+        showNotice(
+            title: "安装包已复制",
+            message: "请在 Windows 资源管理器的目标文件夹中按 Ctrl+V。此操作会替换 Mac 当前剪贴板内容。"
+        )
+    }
+
+    private func openToolsInstallerDirectory() {
+        guard let package = validatedToolsInstallerPackage() else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([package.installerURL])
     }
 
     private func finalizeSuccessfulConnection() {

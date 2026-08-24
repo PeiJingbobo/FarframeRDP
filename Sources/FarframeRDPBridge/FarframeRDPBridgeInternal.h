@@ -188,6 +188,9 @@ struct FFRSession {
     atomic_bool rdpeiSuspended;
     atomic_bool rdpeiQuarantined;
     atomic_uint_fast64_t rdpeiGeneration;
+    void *toolsChannelCallback;
+    bool toolsReady;
+    uint32_t toolsCapabilities;
     bool hasPendingResize;
     uint32_t pendingResizeWidth;
     uint32_t pendingResizeHeight;

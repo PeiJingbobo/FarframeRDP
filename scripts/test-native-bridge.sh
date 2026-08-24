@@ -42,6 +42,7 @@ macos_sdk=$(xcrun --sdk macosx --show-sdk-path)
     -I"$project_root/third-party/sources/freerdp/channels/drive/client" \
     "$project_root/Sources/FarframeRDPBridge/FarframeRDPBridge.c" \
     "$project_root/Sources/FarframeRDPBridge/FarframeRDPConnection.c" \
+    "$project_root/Sources/FarframeRDPBridge/FarframeToolsChannel.c" \
     "$project_root/Tests/NativeBridgeHarness/main.c" \
     "$artifact_root/lib/libFarframeRDPDependencies.a" \
     -framework Foundation \

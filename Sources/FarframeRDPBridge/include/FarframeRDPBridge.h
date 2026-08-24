@@ -95,7 +95,14 @@ typedef enum FFREventType {
     /// The server requested that the client stop sending touch contacts.
     FFR_EVENT_RDPEI_SUSPENDED = 15,
     /// The server resumed touch input. A new touch sequence may begin.
-    FFR_EVENT_RDPEI_RESUMED = 16
+    FFR_EVENT_RDPEI_RESUMED = 16,
+    /// The Windows Tools process created the session-scoped Farframe DVC.
+    FFR_EVENT_TOOLS_CHANNEL_OPENED = 17,
+    /// A bounded version/capability handshake completed. `nativeErrorCode`
+    /// contains the negotiated FFR_TOOLS_CAPABILITY_* bit mask.
+    FFR_EVENT_TOOLS_READY = 18,
+    /// The exact Tools DVC for this session closed or was invalidated.
+    FFR_EVENT_TOOLS_CHANNEL_CLOSED = 19
 } FFREventType;
 
 typedef struct FFRConnectionSettings {

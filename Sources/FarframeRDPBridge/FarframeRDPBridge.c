@@ -1,4 +1,5 @@
 #include "FarframeRDPBridgeInternal.h"
+#include "FarframeToolsChannel.h"
 #include <freerdp/addin.h>
 #include <freerdp/client.h>
 #include <freerdp/client/channels.h>
@@ -45,6 +46,7 @@ extern void rdpei_DVCPluginEntry(void);
 extern void rdpdr_VirtualChannelEntryEx(void);
 extern void rdpsnd_DVCPluginEntry(void);
 extern void rdpsnd_VirtualChannelEntryEx(void);
+extern UINT VCAPITYPE farframe_DVCPluginEntry(IDRDYNVC_ENTRY_POINTS *entryPoints);
 
 enum {
     FFR_BYTES_PER_PIXEL = 4,
@@ -132,6 +134,7 @@ static bool FFRRegisterChannelAddins(void)
         (const void *)rdpdr_VirtualChannelEntryEx,
         (const void *)rdpsnd_DVCPluginEntry,
         (const void *)rdpsnd_VirtualChannelEntryEx,
+        (const void *)farframe_DVCPluginEntry,
     };
     for (size_t index = 0; index < ARRAYSIZE(requiredAddins); ++index) {
         g_staticChannelAddinAnchor = requiredAddins[index];
@@ -140,7 +143,7 @@ static bool FFRRegisterChannelAddins(void)
     bool expected = false;
     if (atomic_compare_exchange_strong_explicit(&g_channelAddinsRegistered, &expected, true,
                                                 memory_order_acq_rel, memory_order_acquire)) {
-        if (freerdp_register_addin_provider(freerdp_channels_load_static_addin_entry, 0) !=
+        if (freerdp_register_addin_provider(FFRLoadChannelAddinEntry, 0) !=
             CHANNEL_RC_OK) {
             atomic_store_explicit(&g_channelAddinsRegistered, false, memory_order_release);
             return false;
@@ -1727,7 +1730,7 @@ void FFRRefreshRDPEIReady(FFRSession *session)
 
 uint32_t FFRBridgeABIVersion(void)
 {
-    return 18U;
+    return 19U;
 }
 
 const char *FFRFreeRDPVersion(void)

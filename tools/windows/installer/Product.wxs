@@ -1,0 +1,92 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+    Name="Farframe Tools"
+    Manufacturer="Farframe"
+    Version="$(ToolsVersion)"
+    UpgradeCode="A85A944A-3008-4934-B356-64960E696084"
+    Scope="perUser"
+    InstallerVersion="500">
+    <SummaryInformation Description="Farframe Tools for Windows Precision Touchpad integration" />
+    <MajorUpgrade
+      AllowSameVersionUpgrades="yes"
+      DowngradeErrorMessage="A newer Farframe Tools version is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <UI Id="FarframeToolsUI">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Tahoma" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Tahoma" Size="9" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+      <DialogRef Id="ExitDialog" />
+      <DialogRef Id="WelcomeDlg" />
+      <DialogRef Id="VerifyReadyDlg" />
+
+      <Publish
+        Dialog="ExitDialog"
+        Control="Finish"
+        Event="EndDialog"
+        Value="Return"
+        Order="999" />
+      <Publish
+        Dialog="WelcomeDlg"
+        Control="Next"
+        Event="NewDialog"
+        Value="VerifyReadyDlg"
+        Condition="NOT Installed" />
+      <Publish
+        Dialog="VerifyReadyDlg"
+        Control="Back"
+        Event="NewDialog"
+        Value="WelcomeDlg"
+        Condition="NOT Installed" />
+    </UI>
+    <UIRef Id="WixUI_Common" />
+    <Property
+      Id="WIXUI_EXITDIALOGOPTIONALTEXT"
+      Value="Farframe Tools 已安装完成。点击“完成”关闭安装程序，然后返回 Farframe RDP。" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="FarframeRootDirectory" Name="Farframe">
+        <Directory Id="InstallDirectory" Name="Tools">
+          <Component Id="BootstrapComponent" Guid="*">
+            <File
+              Id="BootstrapExecutable"
+              Source="$(BootstrapExecutable)"
+              Name="farframe-tools-bootstrap.exe"
+              KeyPath="yes" />
+          </Component>
+          <Component Id="AgentComponent" Guid="*">
+            <File
+              Id="AgentExecutable"
+              Source="$(AgentExecutable)"
+              Name="farframe-tools-agent.exe"
+              KeyPath="yes" />
+          </Component>
+          <Component Id="PtpProbeComponent" Guid="*">
+            <File
+              Id="PtpProbeExecutable"
+              Source="$(PtpProbeExecutable)"
+              Name="farframe-tools-ptp.exe"
+              KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Complete" Title="Farframe Tools" Level="1">
+      <ComponentRef Id="BootstrapComponent" />
+      <ComponentRef Id="AgentComponent" />
+      <ComponentRef Id="PtpProbeComponent" />
+    </Feature>
+  </Package>
+</Wix>

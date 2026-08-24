@@ -56,6 +56,7 @@ macos_sdk=$(xcrun --sdk macosx --show-sdk-path)
     -I"$artifact_root/openssl/include" \
     "$project_root/Sources/FarframeRDPBridge/FarframeRDPBridge.c" \
     "$project_root/Sources/FarframeRDPBridge/FarframeRDPConnection.c" \
+    "$project_root/Sources/FarframeRDPBridge/FarframeToolsChannel.c" \
     "$project_root/Tests/ConnectionIntegrationHarness/main.c" \
     "$artifact_root/lib/libFarframeRDPDependencies.a" \
     -framework Foundation \

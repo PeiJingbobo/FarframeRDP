@@ -28,6 +28,7 @@ cliprdr_VirtualChannelEntryEx
 disp_DVCPluginEntry
 drdynvc_VirtualChannelEntryEx
 drive_DeviceServiceEntry
+farframe_DVCPluginEntry
 mac_freerdp_audin_client_subsystem_entry
 mac_freerdp_rdpsnd_client_subsystem_entry
 rail_VirtualChannelEntryEx

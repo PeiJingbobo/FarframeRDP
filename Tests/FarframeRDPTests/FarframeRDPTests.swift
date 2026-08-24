@@ -645,6 +645,69 @@ final class FarframeRDPTests: XCTestCase {
         XCTAssertFalse(RemoteToolbarInteractionPolicy.togglesWindowZoom(clickCount: 3))
     }
 
+    func testToolsInstallerMenuOffersClipboardAndFinderActions() {
+        let manager = RemoteSessionWindowManager()
+        var copied = false
+        var opened = false
+        manager.onCopyToolsInstallerToWindows = { copied = true }
+        manager.onOpenToolsInstallerDirectory = { opened = true }
+        manager.openRemoteWindow()
+
+        XCTAssertFalse(manager.toolsInstallerMenuIsAvailable)
+        XCTAssertEqual(manager.toolsConnectionStatusTitle, "Tools 状态：未连接")
+        manager.copyToolsInstallerToWindows()
+        XCTAssertFalse(copied)
+
+        manager.toolsInstallerPackageAvailable = true
+        manager.toolsInstallerClipboardAvailable = true
+        XCTAssertTrue(manager.toolsInstallerMenuIsAvailable)
+        XCTAssertEqual(manager.toolsInstallerSubmenuTitles, [
+            "复制到 Windows 剪贴板",
+            "在“访达”中打开安装包目录",
+        ])
+        manager.toolsConnectionState = .channelOpen
+        XCTAssertEqual(manager.toolsConnectionStatusTitle, "Tools 状态：正在协商")
+        manager.toolsConnectionState = .ready(capabilities: 0)
+        XCTAssertEqual(
+            manager.toolsConnectionStatusTitle,
+            "Tools 状态：已连接（Precision Touchpad 尚未就绪）"
+        )
+        manager.toolsConnectionState = .ready(
+            capabilities: ToolsConnectionState.windowsPrecisionTouchpadCapability
+        )
+        XCTAssertEqual(
+            manager.toolsConnectionStatusTitle,
+            "Tools 状态：Precision Touchpad 已就绪"
+        )
+        manager.copyToolsInstallerToWindows()
+        manager.openToolsInstallerDirectory()
+        XCTAssertTrue(copied)
+        XCTAssertTrue(opened)
+        manager.closeRemoteWindow()
+    }
+
+    func testToolsInstallerCanPublishMSIAsLocalFileClipboardContent() throws {
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name(UUID().uuidString))
+        let controller = RemoteClipboardController(pasteboard: pasteboard)
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let installer = directory.appendingPathComponent("FarframeTools-test.msi")
+        try Data("msi".utf8).write(to: installer)
+        var published: ClipboardPayloadSet?
+        controller.onLocalContentChange = { published = $0 }
+
+        XCTAssertTrue(controller.copyLocalFiles([installer]))
+        XCTAssertEqual(published?.localFiles.map(\.url), [installer])
+        XCTAssertNotNil(published?[.fileList])
+        let urls = pasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]
+        ) as? [URL]
+        XCTAssertEqual(urls, [installer])
+    }
+
     func testClipboardTransferPinsRemoteToolbarUntilProgressClears() {
         let manager = RemoteSessionWindowManager()
         manager.openRemoteWindow()

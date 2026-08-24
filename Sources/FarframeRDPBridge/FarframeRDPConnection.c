@@ -1,4 +1,5 @@
 #include "FarframeRDPBridgeInternal.h"
+#include "FarframeToolsChannel.h"
 
 #include <freerdp/client/cmdline.h>
 #include <freerdp/channels/cliprdr.h>
@@ -1449,8 +1450,7 @@ FFRResult FFRSessionConfigure(FFRSession *session,
         freerdp_settings_set_uint32(target, FreeRDP_ClipboardFeatureMask,
                                     clipboardFeatureMask) &&
         freerdp_settings_set_bool(target, FreeRDP_SupportDynamicChannels,
-                                  enableGraphicsPipeline || settings->dynamicResolution ||
-                                      hasMicrophone || settings->rdpeiTouch) &&
+                                  TRUE) &&
         freerdp_settings_set_bool(target, FreeRDP_SupportDisplayControl,
                                   settings->dynamicResolution) &&
         freerdp_settings_set_bool(target, FreeRDP_DynamicResolutionUpdate,
@@ -1526,6 +1526,9 @@ FFRResult FFRSessionConfigure(FFRSession *session,
         !FFRAddDynamicChannel(target, DISP_CHANNEL_NAME)) {
         return FFR_RESULT_SETTINGS_FAILED;
     }
+    if (!FFRAddDynamicChannel(target, FFR_TOOLS_CHANNEL_NAME)) {
+        return FFR_RESULT_SETTINGS_FAILED;
+    }
     if (hasClipboard &&
         !FFRAddStaticChannel(target, CLIPRDR_SVC_CHANNEL_NAME)) {
         return FFR_RESULT_SETTINGS_FAILED;
@@ -1575,6 +1578,9 @@ FFRResult FFRSessionConfigure(FFRSession *session,
     for (size_t index = 0U; index < FFR_MAX_TOUCH_CONTACTS; index += 1U) {
         session->nativeTouchContactIds[index] = -1;
     }
+    session->toolsChannelCallback = NULL;
+    session->toolsReady = false;
+    session->toolsCapabilities = 0U;
     session->hasPendingResize = false;
     session->pendingResizeWidth = 0U;
     session->pendingResizeHeight = 0U;

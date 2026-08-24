@@ -1,4 +1,5 @@
 #include "FarframeRDPBridgeInternal.h"
+#include "FarframeToolsChannel.h"
 
 #include <freerdp/channels/channels.h>
 #include <freerdp/channels/audin.h>
@@ -188,10 +189,55 @@ static void ValidateSelfContainedNTLMCrypto(void)
     assert(unsetenv("OPENSSL_MODULES") == 0);
 }
 
+static void ValidateToolsProtocol(void)
+{
+    const uint8_t helloBytes[] = {
+        'F', 'F', 'T', 'L',
+        1U, 0U, 0U, 0U,
+        1U, 0U, 0U, 0U,
+        16U, 0U, 0U, 0U,
+        0U, 0U, 1U, 0U, 0U, 0U, 0U, 0U,
+        0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U,
+    };
+    FFRToolsHello hello = {0};
+    assert(FFRToolsDecodeHello(helloBytes, sizeof(helloBytes), &hello));
+    assert(hello.agentVersionMajor == 0U);
+    assert(hello.agentVersionMinor == 1U);
+    assert(hello.agentVersionPatch == 0U);
+    assert(hello.capabilities == 0U);
+    assert(hello.maximumContacts == 0U);
+    assert(!FFRToolsDecodeHello(helloBytes, sizeof(helloBytes) - 1U, &hello));
+    assert(!FFRToolsDecodeHello(NULL, sizeof(helloBytes), &hello));
+    assert(!FFRToolsDecodeHello(helloBytes, sizeof(helloBytes), NULL));
+
+    uint8_t hostileHello[sizeof(helloBytes)] = {0};
+    memcpy(hostileHello, helloBytes, sizeof(hostileHello));
+    hostileHello[24] = 0x02U;
+    assert(!FFRToolsDecodeHello(hostileHello, sizeof(hostileHello), &hello));
+    memcpy(hostileHello, helloBytes, sizeof(hostileHello));
+    hostileHello[28] = 6U;
+    hostileHello[24] = FFR_TOOLS_CAPABILITY_WINDOWS_PRECISION_TOUCHPAD;
+    assert(!FFRToolsDecodeHello(hostileHello, sizeof(hostileHello), &hello));
+
+    uint8_t ack[FFR_TOOLS_HEADER_BYTES + FFR_TOOLS_ACK_PAYLOAD_BYTES] = {0};
+    assert(FFRToolsEncodeHelloAck(ack, 0U) == sizeof(ack));
+    assert(memcmp(ack, "FFTL", 4U) == 0);
+    assert(ack[4] == 1U && ack[8] == FFR_TOOLS_MESSAGE_HELLO_ACK);
+    assert(ack[12] == FFR_TOOLS_ACK_PAYLOAD_BYTES);
+    assert(FFRToolsEncodeHelloAck(
+               ack, FFR_TOOLS_CAPABILITY_WINDOWS_PRECISION_TOUCHPAD << 1U) == 0U);
+
+    assert(FFRLoadChannelAddinEntry(
+               FFR_TOOLS_CHANNEL_NAME, NULL, NULL,
+               FREERDP_ADDIN_CHANNEL_DYNAMIC) ==
+           WINPR_FUNC_PTR_CAST(&farframe_DVCPluginEntry, PVIRTUALCHANNELENTRY));
+}
+
 int main(void)
 {
     ValidateSelfContainedNTLMCrypto();
     ValidateHostileDrivePaths();
+    ValidateToolsProtocol();
     const uint16_t terminatedClipboard[] = { 'o', 'k', 0U };
     const uint16_t unterminatedClipboard[] = { 'n', 'o' };
     assert(FFRClipboardUTF16Length((const BYTE *)terminatedClipboard,
@@ -236,7 +282,7 @@ int main(void)
     assert(!FFRValidateCursorGeometry(UINT32_MAX, UINT32_MAX, 0U, 0U,
                                       &validatedLength));
 
-    assert(FFRBridgeABIVersion() == 18U);
+    assert(FFRBridgeABIVersion() == 19U);
     assert(strcmp(FFRFreeRDPVersion(), "3.30.0") == 0);
     assert(strlen(FFRFreeRDPBuildRevision()) > 0);
     assert(FFRBridgeLiveSessionCount() == 0U);
@@ -512,6 +558,13 @@ int main(void)
         assert(strcmp(freerdp_settings_get_string(session->instance->context->settings,
                                                   FreeRDP_Domain),
                       "EXAMPLE") == 0);
+        rdpSettings *configuredSettings = session->instance->context->settings;
+        assert(freerdp_settings_get_uint32(configuredSettings, FreeRDP_DeviceCount) == 1U);
+        const RDPDR_DEVICE *userDrive = freerdp_settings_get_pointer_array(
+            configuredSettings, FreeRDP_DeviceArray, 0U);
+        assert(userDrive != NULL);
+        assert(userDrive->Type == RDPDR_DTYP_FILESYSTEM);
+        assert(strcmp(userDrive->Name, "Farframe") == 0);
         assert(session->instance->LoadChannels != NULL);
         assert(session->instance->LoadChannels(session->instance));
         StaticClientChannelStats *channelStats = freerdp_channels_client_stats(

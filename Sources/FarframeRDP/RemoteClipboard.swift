@@ -760,6 +760,35 @@ final class RemoteClipboardController: ObservableObject {
         latestContent
     }
 
+    @discardableResult
+    func copyLocalFiles(_ urls: [URL]) -> Bool {
+        guard !urls.isEmpty else { return false }
+        let snapshots = urls.compactMap(Self.localFileSnapshot)
+        guard snapshots.count == urls.count,
+              let fileList = ClipboardFileListCodec.encode(snapshots) else {
+            return false
+        }
+        var content = ClipboardPayloadSet()
+        content.localFiles = snapshots
+        content[.fileList] = fileList
+        discardRemoteFilePromise(notifyCancellation: true)
+        discardDirectSaveTransfer(notifyCancellation: true)
+        removeOwnedRemoteFiles()
+        contentRevision &+= 1
+        applyingRemoteContent = true
+        pasteboard.clearContents()
+        guard pasteboard.writeObjects(urls as [NSURL]) else {
+            lastChangeCount = pasteboard.changeCount
+            applyingRemoteContent = false
+            return false
+        }
+        lastChangeCount = pasteboard.changeCount
+        latestContent = content
+        applyingRemoteContent = false
+        onLocalContentChange?(content)
+        return true
+    }
+
     private func capturePasteboard() -> PasteboardSnapshot {
         let fileURLs: [URL] = (pasteboard.readObjects(
             forClasses: [NSURL.self],

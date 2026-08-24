@@ -38,7 +38,11 @@ cmake_install.cmake
 compile_commands.json
 third-party/build/
 third-party/artifacts/
+third-party/artifacts
 third-party/sources/
+tools/windows/target/
+tools/windows/dist/
+.tools/
 
 # Sanitizer, coverage, profiling, and diagnostics
 *.profraw

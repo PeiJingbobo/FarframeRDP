@@ -92,6 +92,19 @@ enum SessionCertificateStore {
     }
 }
 
+enum ToolsConnectionState: Equatable, Sendable {
+    case unavailable
+    case channelOpen
+    case ready(capabilities: UInt32)
+
+    static let windowsPrecisionTouchpadCapability: UInt32 = 1 << 0
+
+    var precisionTouchpadIsReady: Bool {
+        guard case let .ready(capabilities) = self else { return false }
+        return capabilities & Self.windowsPrecisionTouchpadCapability != 0
+    }
+}
+
 private enum ConnectionWorkerEvent: Sendable {
     case phase(SessionPhase)
     case certificate(CertificateChallenge)
@@ -112,6 +125,7 @@ private enum ConnectionWorkerEvent: Sendable {
     case rdpeiSuspended
     case rdpeiResumed
     case rdpeiChannelDisconnected
+    case toolsConnectionState(ToolsConnectionState)
     case failed(ConnectionFailure)
     case finished
 }
@@ -1353,6 +1367,15 @@ private final class ConnectionWorker: @unchecked Sendable {
             handler(id, .rdpeiResumed)
         case FFR_EVENT_RDPEI_CHANNEL_DISCONNECTED:
             handler(id, .rdpeiChannelDisconnected)
+        case FFR_EVENT_TOOLS_CHANNEL_OPENED:
+            handler(id, .toolsConnectionState(.channelOpen))
+        case FFR_EVENT_TOOLS_READY:
+            handler(
+                id,
+                .toolsConnectionState(.ready(capabilities: event.nativeErrorCode))
+            )
+        case FFR_EVENT_TOOLS_CHANNEL_CLOSED:
+            handler(id, .toolsConnectionState(.unavailable))
         case FFR_EVENT_FAILED:
             lock.lock()
             attemptFailure = ConnectionFailure(
@@ -1802,6 +1825,7 @@ final class SessionCoordinator: ObservableObject {
     var rdpeiTouchIsUsable: Bool {
         rdpeiReady && !rdpeiSuspended
     }
+    @Published private(set) var toolsConnectionState: ToolsConnectionState = .unavailable
 
     var onDesktopSizeChange: (@MainActor (RemoteDesktopSize) -> Void)?
     var onFrameUpdate: (@MainActor (
@@ -1830,6 +1854,7 @@ final class SessionCoordinator: ObservableObject {
     ) -> Void)?
     var onClipboardFileTransferConfirmationCancellation: (@MainActor () -> Void)?
     var onDynamicResolutionReady: (@MainActor () -> Void)?
+    var onToolsConnectionStateChange: (@MainActor (ToolsConnectionState) -> Void)?
     var localClipboardContentProvider: (@MainActor () -> ClipboardPayloadSet)?
 
     private var stateMachine = SessionStateMachine()
@@ -1858,6 +1883,13 @@ final class SessionCoordinator: ObservableObject {
         case .idle, .disconnected, .failed:
             false
         }
+    }
+
+    var canPublishClipboardFiles: Bool {
+        phase == .connected &&
+            activeChannelOptions.clipboardEnabled &&
+            activeChannelOptions.clipboardFiles &&
+            activeChannelOptions.clipboardDirection.allowsLocalToRemote
     }
 
     func connect(
@@ -1900,6 +1932,7 @@ final class SessionCoordinator: ObservableObject {
         completedRemoteFileGeneration = nil
         clipboardDataRequestToken &+= 1
         clipboardTransferProgress = nil
+        updateToolsConnectionState(.unavailable)
 
         let worker = ConnectionWorker(
             id: id,
@@ -2216,6 +2249,18 @@ final class SessionCoordinator: ObservableObject {
             rdpeiSuspended = false
             rdpeiChannelConnected = false
             FarframeLog.logger(for: .channel).info("RDPEI channel disconnected")
+        case let .toolsConnectionState(state):
+            updateToolsConnectionState(state)
+            switch state {
+            case .unavailable:
+                FarframeLog.logger(for: .channel).info("Tools channel unavailable")
+            case .channelOpen:
+                FarframeLog.logger(for: .channel).info("Tools channel opened")
+            case let .ready(capabilities):
+                FarframeLog.logger(for: .channel).info(
+                    "Tools channel ready capabilities=\(capabilities, privacy: .public)"
+                )
+            }
         case let .failed(failure):
             self.failure = failure
             transition(id: id, to: .failed)
@@ -2232,10 +2277,17 @@ final class SessionCoordinator: ObservableObject {
             rdpeiChannelConnected = false
             rdpeiReady = false
             rdpeiSuspended = false
+            updateToolsConnectionState(.unavailable)
             if stateMachine.finish(sessionID: id) {
                 phase = stateMachine.phase
             }
         }
+    }
+
+    private func updateToolsConnectionState(_ state: ToolsConnectionState) {
+        guard toolsConnectionState != state else { return }
+        toolsConnectionState = state
+        onToolsConnectionStateChange?(state)
     }
 
     private func scheduleClipboardDataTimeout(

@@ -573,6 +573,11 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
     private var displayActivationRetryTask: Task<Void, Never>?
     private weak var captureToolbarButton: NSButton?
     private weak var resolutionToolbarButton: NSPopUpButton?
+    private weak var toolsToolbarButton: NSPopUpButton?
+    private weak var toolsStatusMenuItem: NSMenuItem?
+    private weak var toolsInstallerMenuItem: NSMenuItem?
+    private weak var toolsInstallerCopyMenuItem: NSMenuItem?
+    private weak var toolsInstallerFinderMenuItem: NSMenuItem?
     private weak var sessionTitleLabel: NSTextField?
     private weak var clipboardStatusStack: NSStackView?
     private weak var clipboardProgressIndicator: NSProgressIndicator?
@@ -582,6 +587,8 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
     @Published private(set) var shortcutCaptureStatus: ShortcutCaptureStatus = .inactive
     var onWindowClosed: (@MainActor () -> Void)?
     var onCancelClipboardFileTransfer: (@MainActor () -> Void)?
+    var onCopyToolsInstallerToWindows: (@MainActor () -> Void)?
+    var onOpenToolsInstallerDirectory: (@MainActor () -> Void)?
     var onInput: (@MainActor (RemoteInputCommand) -> Void)? {
         didSet { remoteCanvas?.onInput = onInput }
     }
@@ -619,6 +626,15 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
             remoteCanvas?.trackpadApplicationGestureConfiguration =
                 trackpadApplicationGestureConfiguration
         }
+    }
+    var toolsInstallerPackageAvailable = false {
+        didSet { updateToolsToolbarButton() }
+    }
+    var toolsInstallerClipboardAvailable = false {
+        didSet { updateToolsToolbarButton() }
+    }
+    var toolsConnectionState: ToolsConnectionState = .unavailable {
+        didSet { updateToolsToolbarButton() }
     }
     var sessionIdentity: RemoteSessionWindowIdentity? {
         didSet {
@@ -736,6 +752,18 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
         clipboardProgressIndicator?.isHidden == false
             ? clipboardProgressIndicator?.doubleValue
             : nil
+    }
+
+    var toolsInstallerMenuIsAvailable: Bool {
+        toolsInstallerMenuItem?.isEnabled == true
+    }
+
+    var toolsInstallerSubmenuTitles: [String] {
+        toolsInstallerMenuItem?.submenu?.items.map(\.title) ?? []
+    }
+
+    var toolsConnectionStatusTitle: String? {
+        toolsStatusMenuItem?.title
     }
 
     var floatingToolbarIsVisible: Bool {
@@ -1078,6 +1106,49 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
         control.widthAnchor.constraint(greaterThanOrEqualToConstant: 116).isActive = true
         resolutionToolbarButton = control
 
+        let toolsControl = NSPopUpButton(frame: .zero, pullsDown: true)
+        toolsControl.addItem(withTitle: String(localized: "工具"))
+        let toolsStatusItem = NSMenuItem(
+            title: toolsConnectionStatusTitle(for: toolsConnectionState),
+            action: nil,
+            keyEquivalent: ""
+        )
+        toolsStatusItem.isEnabled = false
+        let installItem = NSMenuItem(
+            title: String(localized: "安装 Tools 工具"),
+            action: nil,
+            keyEquivalent: ""
+        )
+        let installMenu = NSMenu(title: installItem.title)
+        let copyItem = NSMenuItem(
+            title: String(localized: "复制到 Windows 剪贴板"),
+            action: #selector(copyToolsInstallerToWindows),
+            keyEquivalent: ""
+        )
+        copyItem.target = self
+        let finderItem = NSMenuItem(
+            title: String(localized: "在“访达”中打开安装包目录"),
+            action: #selector(openToolsInstallerDirectory),
+            keyEquivalent: ""
+        )
+        finderItem.target = self
+        installMenu.items = [copyItem, finderItem]
+        installItem.submenu = installMenu
+        toolsControl.menu?.addItem(toolsStatusItem)
+        toolsControl.menu?.addItem(.separator())
+        toolsControl.menu?.addItem(installItem)
+        toolsStatusMenuItem = toolsStatusItem
+        toolsInstallerMenuItem = installItem
+        toolsInstallerCopyMenuItem = copyItem
+        toolsInstallerFinderMenuItem = finderItem
+        toolsControl.autoenablesItems = false
+        toolsControl.controlSize = .mini
+        toolsControl.translatesAutoresizingMaskIntoConstraints = false
+        toolsControl.widthAnchor.constraint(greaterThanOrEqualToConstant: 72).isActive = true
+        toolsControl.toolTip = String(localized: "安装或管理 Farframe Tools")
+        toolsControl.setAccessibilityLabel(String(localized: "工具"))
+        toolsToolbarButton = toolsControl
+
         let progressIndicator = NSProgressIndicator()
         progressIndicator.style = .bar
         progressIndicator.controlSize = .small
@@ -1117,7 +1188,7 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
         cancelButton.isHidden = true
         clipboardStatusStack = clipboardStatus
 
-        let actions = NSStackView(views: [clipboardStatus, button, control])
+        let actions = NSStackView(views: [clipboardStatus, button, toolsControl, control])
         actions.orientation = .horizontal
         actions.alignment = .centerY
         actions.spacing = 6
@@ -1138,7 +1209,47 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
         updateCaptureToolbarButton(
             displayedStatus: remoteCanvas?.shortcutCaptureStatus ?? shortcutCaptureStatus
         )
+        updateToolsToolbarButton()
         return toolbar
+    }
+
+    @objc func copyToolsInstallerToWindows() {
+        guard toolsInstallerPackageAvailable, toolsInstallerClipboardAvailable else { return }
+        onCopyToolsInstallerToWindows?()
+        remoteWindowController?.window?.makeFirstResponder(remoteCanvas)
+    }
+
+    @objc func openToolsInstallerDirectory() {
+        guard toolsInstallerPackageAvailable else { return }
+        onOpenToolsInstallerDirectory?()
+        remoteWindowController?.window?.makeFirstResponder(remoteCanvas)
+    }
+
+    private func updateToolsToolbarButton() {
+        toolsStatusMenuItem?.title = toolsConnectionStatusTitle(for: toolsConnectionState)
+        toolsInstallerMenuItem?.isEnabled = toolsInstallerPackageAvailable
+        toolsInstallerCopyMenuItem?.isEnabled = toolsInstallerPackageAvailable &&
+            toolsInstallerClipboardAvailable
+        toolsInstallerFinderMenuItem?.isEnabled = toolsInstallerPackageAvailable
+        toolsInstallerMenuItem?.toolTip = toolsInstallerPackageAvailable
+            ? String(localized: "复制或在访达中查看 Tools 安装包")
+            : String(localized: "当前 App 未包含可验证的 Tools 安装包")
+        toolsInstallerCopyMenuItem?.toolTip = toolsInstallerClipboardAvailable
+            ? String(localized: "复制 MSI 后在 Windows 资源管理器中粘贴")
+            : String(localized: "当前会话未启用从 Mac 到 Windows 的文件剪贴板")
+    }
+
+    private func toolsConnectionStatusTitle(for state: ToolsConnectionState) -> String {
+        switch state {
+        case .unavailable:
+            String(localized: "Tools 状态：未连接")
+        case .channelOpen:
+            String(localized: "Tools 状态：正在协商")
+        case .ready where state.precisionTouchpadIsReady:
+            String(localized: "Tools 状态：Precision Touchpad 已就绪")
+        case .ready:
+            String(localized: "Tools 状态：已连接（Precision Touchpad 尚未就绪）")
+        }
     }
 
     @objc private func cancelClipboardFileTransfer() {
