@@ -15,6 +15,14 @@
   状态窗口正常，托盘退出有效，注销并重新登录后可自动启动。完整锁屏、活动手势中断线、
   卸载后即时失效矩阵仍未执行完毕。
 - 结论：实验性，不能声明为已支持。
+- 本轮主分支候选（2026-08-25）：`codex/remote-trackpad-tools-v1` 已在本地以
+  fast-forward 合入 `main`。合并后的 macOS scheme 153/153、Bridge ASan/UBSan、
+  Windows Rust 协议 5/5、Rust Release、MSVC C++ 和 WiX 单文件 MSI 构建均通过。
+  本轮开发 MSI 为 `FarframeTools-0.1.1-windows-x64.msi`，大小 258048 字节，
+  SHA-256 为 `f5f115a4009259a34701e8c6bb1f697a172db3b25f4abe41f0b234c5a697f1d0`；
+  manifest 校验一致、无外置 CAB，Agent 与触控板客户端均为 Windows GUI 子系统。
+  Windows 图形会话中的步骤 1 至 12 仍以本手册现有记录为准，未因本轮重新打包而
+  自动视为通过。
 
 ## 范围
 
