@@ -53,6 +53,8 @@
       Id="WIXUI_EXITDIALOGOPTIONALTEXT"
       Value="Farframe Tools 已安装完成。点击“完成”关闭安装程序，然后返回 Farframe RDP。" />
     <Property Id="ARPNOMODIFY" Value="1" />
+    <Icon Id="FarframeToolsIcon" SourceFile="$(AppIcon)" />
+    <Property Id="ARPPRODUCTICON" Value="FarframeToolsIcon" />
 
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="FarframeRootDirectory" Name="Farframe">
@@ -87,13 +89,74 @@
         </Directory>
       </Directory>
     </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="FarframeToolsProgramMenuDirectory" Name="Farframe Tools" />
+    </StandardDirectory>
+    <StandardDirectory Id="DesktopFolder" />
+
+    <Component
+      Id="StartMenuShortcutComponent"
+      Directory="FarframeToolsProgramMenuDirectory"
+      Guid="*">
+      <Shortcut
+        Id="StartMenuShortcut"
+        Name="Farframe Tools"
+        Description="Farframe Tools 远程输入增强工具"
+        Target="[#AgentExecutable]"
+        Arguments="open"
+        WorkingDirectory="InstallDirectory"
+        Icon="FarframeToolsIcon"
+        IconIndex="0" />
+      <RemoveFolder Id="RemoveFarframeToolsProgramMenuDirectory" On="uninstall" />
+      <RegistryValue
+        Root="HKCU"
+        Key="Software\Farframe\Tools"
+        Name="StartMenuShortcut"
+        Type="integer"
+        Value="1"
+        KeyPath="yes" />
+    </Component>
+    <Component Id="DesktopShortcutComponent" Directory="DesktopFolder" Guid="*">
+      <Shortcut
+        Id="DesktopShortcut"
+        Name="Farframe Tools"
+        Description="Farframe Tools 远程输入增强工具"
+        Target="[#AgentExecutable]"
+        Arguments="open"
+        WorkingDirectory="InstallDirectory"
+        Icon="FarframeToolsIcon"
+        IconIndex="0" />
+      <RegistryValue
+        Root="HKCU"
+        Key="Software\Farframe\Tools"
+        Name="DesktopShortcut"
+        Type="integer"
+        Value="1"
+        KeyPath="yes" />
+    </Component>
 
     <Feature Id="Complete" Title="Farframe Tools" Level="1">
       <ComponentRef Id="AgentComponent" />
       <ComponentRef Id="TouchpadClientComponent" />
       <ComponentRef Id="ThirdPartyNoticesComponent" />
+      <ComponentRef Id="StartMenuShortcutComponent" />
+      <ComponentRef Id="DesktopShortcutComponent" />
     </Feature>
 
+    <CustomAction
+      Id="RegisterReconnectTask"
+      FileRef="AgentExecutable"
+      ExeCommand="register-reconnect-task"
+      Execute="immediate"
+      Return="check"
+      Impersonate="yes" />
+    <CustomAction
+      Id="UnregisterReconnectTask"
+      FileRef="AgentExecutable"
+      ExeCommand="unregister-reconnect-task"
+      Execute="immediate"
+      Return="check"
+      Impersonate="yes" />
     <CustomAction
       Id="StopAgent"
       FileRef="AgentExecutable"
@@ -109,8 +172,10 @@
       Return="asyncNoWait"
       Impersonate="yes" />
     <InstallExecuteSequence>
+      <Custom Action="UnregisterReconnectTask" Before="StopAgent" Condition="REMOVE~=&quot;ALL&quot;" />
       <Custom Action="StopAgent" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot;" />
-      <Custom Action="StartAgent" After="InstallFinalize" Condition="NOT Installed" />
+      <Custom Action="RegisterReconnectTask" After="InstallFinalize" Condition="NOT Installed" />
+      <Custom Action="StartAgent" After="RegisterReconnectTask" Condition="NOT Installed" />
     </InstallExecuteSequence>
   </Package>
 </Wix>

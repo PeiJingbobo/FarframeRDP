@@ -233,14 +233,101 @@ final class PersistentRemoteScrollView: NSScrollView {
 }
 
 @MainActor
+private final class RemoteSessionToastView: NSVisualEffectView {
+    private let symbolView = NSImageView()
+    private let titleLabel = NSTextField(labelWithString: "")
+    private let messageLabel = NSTextField(wrappingLabelWithString: "")
+
+    var displayedTitle: String { titleLabel.stringValue }
+    var displayedMessage: String { messageLabel.stringValue }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+
+        material = .hudWindow
+        blendingMode = .withinWindow
+        state = .active
+        wantsLayer = true
+        layer?.cornerRadius = 12
+        layer?.cornerCurve = .continuous
+        layer?.masksToBounds = true
+
+        symbolView.imageScaling = .scaleProportionallyDown
+        symbolView.contentTintColor = .controlAccentColor
+        symbolView.translatesAutoresizingMaskIntoConstraints = false
+
+        titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        titleLabel.textColor = .labelColor
+
+        messageLabel.font = .systemFont(ofSize: 12)
+        messageLabel.textColor = .secondaryLabelColor
+        messageLabel.maximumNumberOfLines = 3
+        messageLabel.preferredMaxLayoutWidth = 440
+
+        let labels = NSStackView(views: [titleLabel, messageLabel])
+        labels.orientation = .vertical
+        labels.alignment = .leading
+        labels.spacing = 3
+
+        let content = NSStackView(views: [symbolView, labels])
+        content.orientation = .horizontal
+        content.alignment = .centerY
+        content.spacing = 10
+        content.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(content)
+
+        NSLayoutConstraint.activate([
+            symbolView.widthAnchor.constraint(equalToConstant: 22),
+            symbolView.heightAnchor.constraint(equalToConstant: 22),
+            content.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            content.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            content.topAnchor.constraint(equalTo: topAnchor, constant: 10),
+            content.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func configure(title: String, message: String, symbolName: String) {
+        titleLabel.stringValue = title
+        messageLabel.stringValue = message
+        symbolView.image = NSImage(
+            systemSymbolName: symbolName,
+            accessibilityDescription: title
+        )
+        symbolView.contentTintColor = symbolName.hasPrefix("checkmark")
+            ? .systemGreen
+            : .systemOrange
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel("\(title)。\(message)")
+    }
+}
+
+@MainActor
 private final class RemoteSessionContainerView: NSView {
     private let floatingToolbar: NSView
     private let chromeMaterialView = NSVisualEffectView()
+    private let toastView = RemoteSessionToastView()
     private var toolbarHeightConstraint: NSLayoutConstraint!
     private var toolbarCenterYConstraint: NSLayoutConstraint!
     private var hoverTrackingArea: NSTrackingArea?
     private(set) var isFloatingToolbarVisible = false
     private var keepsFloatingToolbarVisible = false
+
+    var isToastVisible: Bool { !toastView.isHidden }
+    var toastTitle: String { toastView.displayedTitle }
+    var toastMessage: String { toastView.displayedMessage }
+    var toastAllowsMousePassthrough: Bool {
+        toastView.hitTest(NSPoint(x: toastView.bounds.midX, y: toastView.bounds.midY)) == nil
+    }
 
     override var mouseDownCanMoveWindow: Bool { true }
 
@@ -337,6 +424,11 @@ private final class RemoteSessionContainerView: NSView {
         floatingToolbar.alphaValue = 0
         addSubview(floatingToolbar)
 
+        toastView.translatesAutoresizingMaskIntoConstraints = false
+        toastView.isHidden = true
+        toastView.alphaValue = 0
+        addSubview(toastView)
+
         toolbarHeightConstraint = floatingToolbar.heightAnchor.constraint(equalToConstant: 0)
         toolbarCenterYConstraint = floatingToolbar.centerYAnchor.constraint(
             equalTo: bottomAnchor
@@ -366,6 +458,11 @@ private final class RemoteSessionContainerView: NSView {
             floatingToolbar.trailingAnchor.constraint(equalTo: trailingAnchor),
             toolbarCenterYConstraint,
             toolbarHeightConstraint,
+            toastView.centerXAnchor.constraint(equalTo: centerXAnchor),
+            toastView.topAnchor.constraint(equalTo: scrollView.topAnchor, constant: 18),
+            toastView.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 20),
+            toastView.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -20),
+            toastView.widthAnchor.constraint(lessThanOrEqualToConstant: 560),
         ])
 
     }
@@ -423,6 +520,40 @@ private final class RemoteSessionContainerView: NSView {
 
     override func mouseExited(with event: NSEvent) {
         setFloatingToolbarVisible(keepsFloatingToolbarVisible, animated: true)
+    }
+
+    func showToast(title: String, message: String, symbolName: String, animated: Bool) {
+        toastView.configure(title: title, message: message, symbolName: symbolName)
+        toastView.isHidden = false
+        if !animated {
+            toastView.alphaValue = 1
+            return
+        }
+        toastView.alphaValue = 0
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.16
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            toastView.animator().alphaValue = 1
+        }
+    }
+
+    func hideToast(animated: Bool) {
+        guard !toastView.isHidden else { return }
+        if !animated {
+            toastView.alphaValue = 0
+            toastView.isHidden = true
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.18
+            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            toastView.animator().alphaValue = 0
+        } completionHandler: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, toastView.alphaValue < 0.01 else { return }
+                toastView.isHidden = true
+            }
+        }
     }
 
     func setFloatingToolbarPinned(_ pinned: Bool) {
@@ -571,6 +702,7 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
     private var shouldRequestViewportWhenWindowOpens = false
     private var isLiveResizingWindow = false
     private var displayActivationRetryTask: Task<Void, Never>?
+    private var toastDismissTask: Task<Void, Never>?
     private weak var captureToolbarButton: NSButton?
     private weak var resolutionToolbarButton: NSPopUpButton?
     private weak var toolsToolbarButton: NSPopUpButton?
@@ -584,6 +716,7 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
     private weak var clipboardProgressLabel: NSTextField?
     private weak var clipboardCancelButton: NSButton?
     var displayActivationRetryDelay: Duration = .milliseconds(500)
+    var toastDisplayDuration: Duration = .seconds(4)
     @Published private(set) var shortcutCaptureStatus: ShortcutCaptureStatus = .inactive
     var onWindowClosed: (@MainActor () -> Void)?
     var onCancelClipboardFileTransfer: (@MainActor () -> Void)?
@@ -768,6 +901,26 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
 
     var floatingToolbarIsVisible: Bool {
         remoteContainerView?.isFloatingToolbarVisible == true
+    }
+
+    var toastIsVisible: Bool {
+        remoteContainerView?.isToastVisible == true
+    }
+
+    var displayedToastTitle: String? {
+        remoteContainerView?.toastTitle
+    }
+
+    var displayedToastMessage: String? {
+        remoteContainerView?.toastMessage
+    }
+
+    var toastAllowsRemoteInput: Bool {
+        remoteContainerView?.toastAllowsMousePassthrough == true
+    }
+
+    var remoteWindowHasAttachedSheet: Bool {
+        remoteWindowController?.window?.attachedSheet != nil
     }
 
     var remoteCanvasSize: CGSize? {
@@ -1067,6 +1220,28 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
         remoteContainerView?.setFloatingToolbarPinned(hasStatus)
     }
 
+    func showToast(title: String, message: String, symbolName: String) {
+        guard let remoteContainerView else { return }
+        toastDismissTask?.cancel()
+        remoteContainerView.showToast(
+            title: title,
+            message: message,
+            symbolName: symbolName,
+            animated: true
+        )
+        let duration = toastDisplayDuration
+        toastDismissTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(for: duration)
+            } catch {
+                return
+            }
+            guard let self else { return }
+            remoteContainerView.hideToast(animated: true)
+            toastDismissTask = nil
+        }
+    }
+
     private func makeFloatingToolbar() -> NSView {
         let toolbar = FloatingRemoteToolbarView()
         toolbar.wantsLayer = true
@@ -1317,6 +1492,8 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
         isLiveResizingWindow = false
         displayActivationRetryTask?.cancel()
         displayActivationRetryTask = nil
+        toastDismissTask?.cancel()
+        toastDismissTask = nil
         captureToolbarButton = nil
         resolutionToolbarButton = nil
         sessionTitleLabel = nil

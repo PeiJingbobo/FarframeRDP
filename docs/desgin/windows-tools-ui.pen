@@ -1,0 +1,1682 @@
+{
+  "version": "2.17",
+  "children": [
+    {
+      "type": "frame",
+      "id": "Mt4TO",
+      "x": 0,
+      "y": 0,
+      "name": "Component / Close Button / Normal",
+      "reusable": true,
+      "width": 44,
+      "height": 44,
+      "fill": "#FFFFFF00",
+      "cornerRadius": 8,
+      "justifyContent": "center",
+      "alignItems": "center",
+      "children": [
+        {
+          "type": "icon",
+          "id": "I2oBq",
+          "name": "Close Icon",
+          "width": 18,
+          "height": 18,
+          "icon": "x",
+          "library": "lucide",
+          "weight": 500,
+          "fill": "$text-secondary"
+        }
+      ]
+    },
+    {
+      "type": "frame",
+      "id": "Kf8QX",
+      "x": 56,
+      "y": 0,
+      "name": "Component / Close Button / Hover",
+      "reusable": true,
+      "width": 44,
+      "height": 44,
+      "fill": "$danger-soft",
+      "cornerRadius": 8,
+      "justifyContent": "center",
+      "alignItems": "center",
+      "children": [
+        {
+          "type": "icon",
+          "id": "Y0ci6Q",
+          "name": "Close Icon Hover",
+          "width": 18,
+          "height": 18,
+          "icon": "x",
+          "library": "lucide",
+          "weight": 500,
+          "fill": "$danger"
+        }
+      ]
+    },
+    {
+      "type": "frame",
+      "id": "g8sc2S",
+      "x": 112,
+      "y": 4,
+      "name": "Component / Toggle / On",
+      "reusable": true,
+      "width": 44,
+      "height": 24,
+      "fill": "$accent",
+      "cornerRadius": 12,
+      "padding": 3,
+      "justifyContent": "end",
+      "alignItems": "center",
+      "children": [
+        {
+          "type": "ellipse",
+          "id": "ac1lp",
+          "name": "Toggle Thumb On",
+          "fill": "$surface",
+          "width": 18,
+          "height": 18,
+          "effect": {
+            "type": "shadow",
+            "shadowType": "outer",
+            "color": "#0D3B662A",
+            "offset": {
+              "x": 0,
+              "y": 1
+            },
+            "blur": 3
+          }
+        }
+      ]
+    },
+    {
+      "type": "frame",
+      "id": "MrP0e",
+      "x": 168,
+      "y": 4,
+      "name": "Component / Toggle / Off",
+      "reusable": true,
+      "width": 44,
+      "height": 24,
+      "fill": "#AAB4C2",
+      "cornerRadius": 12,
+      "padding": 3,
+      "alignItems": "center",
+      "children": [
+        {
+          "type": "ellipse",
+          "id": "OeZ1B",
+          "name": "Toggle Thumb Off",
+          "fill": "$surface",
+          "width": 18,
+          "height": 18
+        }
+      ]
+    },
+    {
+      "type": "frame",
+      "id": "BTibr",
+      "x": 224,
+      "y": 0,
+      "name": "Component / Navigation Item / Selected",
+      "reusable": true,
+      "width": 164,
+      "height": 40,
+      "fill": "$surface-soft",
+      "cornerRadius": 9,
+      "gap": 10,
+      "padding": [
+        0,
+        12
+      ],
+      "alignItems": "center",
+      "children": [
+        {
+          "type": "icon",
+          "id": "ksRkG",
+          "name": "Navigation Icon",
+          "width": 19,
+          "height": 19,
+          "icon": "house",
+          "library": "lucide",
+          "weight": 500,
+          "fill": "$accent"
+        },
+        {
+          "type": "text",
+          "id": "B03NrQ",
+          "name": "Navigation Label",
+          "fill": "$text-primary",
+          "content": "FarframeTools",
+          "lineHeight": 1.28,
+          "fontFamily": "$font-ui",
+          "fontSize": 14,
+          "fontWeight": "600"
+        }
+      ]
+    },
+    {
+      "type": "frame",
+      "id": "T7S03w",
+      "x": 400,
+      "y": 0,
+      "name": "Component / Navigation Item / Normal",
+      "reusable": true,
+      "width": 164,
+      "height": 40,
+      "fill": "#FFFFFF00",
+      "cornerRadius": 9,
+      "gap": 10,
+      "padding": [
+        0,
+        12
+      ],
+      "alignItems": "center",
+      "children": [
+        {
+          "type": "icon",
+          "id": "ojMrA",
+          "name": "Navigation Icon",
+          "width": 19,
+          "height": 19,
+          "icon": "settings",
+          "library": "lucide",
+          "weight": 500,
+          "fill": "$text-muted"
+        },
+        {
+          "type": "text",
+          "id": "kLZPM",
+          "name": "Navigation Label",
+          "fill": "$text-secondary",
+          "content": "全局设置",
+          "lineHeight": 1.28,
+          "fontFamily": "$font-ui",
+          "fontSize": 14,
+          "fontWeight": "normal"
+        }
+      ]
+    },
+    {
+      "type": "frame",
+      "id": "Ih3zC",
+      "x": 576,
+      "y": 0,
+      "name": "Component / Navigation Item / Hover",
+      "reusable": true,
+      "width": 164,
+      "height": 40,
+      "fill": "#EAF1F7",
+      "cornerRadius": 9,
+      "gap": 10,
+      "padding": [
+        0,
+        12
+      ],
+      "alignItems": "center",
+      "children": [
+        {
+          "type": "icon",
+          "id": "B5SwI",
+          "name": "Navigation Icon",
+          "width": 19,
+          "height": 19,
+          "icon": "hand",
+          "library": "lucide",
+          "weight": 500,
+          "fill": "$text-secondary"
+        },
+        {
+          "type": "text",
+          "id": "K8R9f5",
+          "name": "Navigation Label",
+          "fill": "$text-primary",
+          "content": "虚拟触控板",
+          "lineHeight": 1.28,
+          "fontFamily": "$font-ui",
+          "fontSize": 14,
+          "fontWeight": "500"
+        }
+      ]
+    },
+    {
+      "type": "frame",
+      "id": "Uu9Cc",
+      "x": 752,
+      "y": 8,
+      "name": "Component / Status Label",
+      "reusable": true,
+      "gap": 8,
+      "alignItems": "center",
+      "children": [
+        {
+          "type": "ellipse",
+          "id": "x3YDk",
+          "name": "Status Dot",
+          "fill": "$success",
+          "width": 8,
+          "height": 8
+        },
+        {
+          "type": "text",
+          "id": "QN6ms",
+          "name": "Status Text",
+          "fill": "$text-secondary",
+          "content": "已连接",
+          "lineHeight": 1.28,
+          "fontFamily": "$font-ui",
+          "fontSize": 13,
+          "fontWeight": "500"
+        }
+      ]
+    },
+    {
+      "type": "frame",
+      "id": "R6zEY",
+      "x": 880,
+      "y": 0,
+      "name": "Component / Page Heading",
+      "reusable": true,
+      "width": 360,
+      "layout": "vertical",
+      "gap": 4,
+      "children": [
+        {
+          "type": "text",
+          "id": "Ht2OC",
+          "name": "Page Title",
+          "fill": "$text-primary",
+          "textGrowth": "fixed-width",
+          "width": "fill_container",
+          "content": "页面标题",
+          "lineHeight": 1.28,
+          "fontFamily": "$font-ui",
+          "fontSize": 23,
+          "fontWeight": "600"
+        },
+        {
+          "type": "text",
+          "id": "ik87Z",
+          "name": "Page Description",
+          "fill": "$text-secondary",
+          "textGrowth": "fixed-width",
+          "width": "fill_container",
+          "content": "页面说明文字",
+          "lineHeight": 1.28,
+          "fontFamily": "$font-ui",
+          "fontSize": 13,
+          "fontWeight": "normal"
+        }
+      ]
+    },
+    {
+      "type": "frame",
+      "id": "UacJC",
+      "x": 1252,
+      "y": 0,
+      "name": "Component / Information Card",
+      "reusable": true,
+      "width": 260,
+      "fill": "$surface",
+      "cornerRadius": 12,
+      "stroke": "$border",
+      "strokeWidth": 1,
+      "effect": {
+        "type": "shadow",
+        "shadowType": "outer",
+        "color": "#1A385712",
+        "offset": {
+          "x": 0,
+          "y": 2
+        },
+        "blur": 10
+      },
+      "layout": "vertical",
+      "gap": 12,
+      "padding": 16,
+      "children": [
+        {
+          "type": "frame",
+          "id": "vnj8d",
+          "name": "Card Header",
+          "width": "fill_container",
+          "gap": 10,
+          "alignItems": "center",
+          "children": [
+            {
+              "type": "frame",
+              "id": "oChA6",
+              "name": "Card Icon Box",
+              "width": 34,
+              "height": 34,
+              "fill": "$surface-soft",
+              "cornerRadius": 9,
+              "justifyContent": "center",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "icon",
+                  "id": "UMsZh",
+                  "name": "Card Icon",
+                  "width": 18,
+                  "height": 18,
+                  "icon": "info",
+                  "library": "lucide",
+                  "weight": 500,
+                  "fill": "$accent"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "id": "rKzZc",
+              "name": "Card Title",
+              "fill": "$text-primary",
+              "content": "信息卡片",
+              "lineHeight": 1.28,
+              "fontFamily": "$font-ui",
+              "fontSize": 14,
+              "fontWeight": "600"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "id": "ggAfC",
+          "name": "Card Value",
+          "fill": "$text-primary",
+          "textGrowth": "fixed-width",
+          "width": "fill_container",
+          "content": "主要信息",
+          "lineHeight": 1.28,
+          "fontFamily": "$font-ui",
+          "fontSize": 18,
+          "fontWeight": "600"
+        },
+        {
+          "type": "text",
+          "id": "DUUnv",
+          "name": "Card Detail",
+          "fill": "$text-secondary",
+          "textGrowth": "fixed-width",
+          "width": "fill_container",
+          "content": "辅助说明",
+          "lineHeight": 1.28,
+          "fontFamily": "$font-ui",
+          "fontSize": 12,
+          "fontWeight": "normal"
+        }
+      ]
+    },
+    {
+      "type": "frame",
+      "id": "H5w84z",
+      "x": 1524,
+      "y": 0,
+      "name": "Component / Custom Title Bar",
+      "reusable": true,
+      "width": 600,
+      "height": 46,
+      "fill": "$surface",
+      "stroke": "$border",
+      "strokeWidth": {
+        "bottom": 1
+      },
+      "padding": [
+        0,
+        8,
+        0,
+        16
+      ],
+      "justifyContent": "space_between",
+      "alignItems": "center",
+      "children": [
+        {
+          "type": "frame",
+          "id": "tyuOE",
+          "name": "Brand Identity",
+          "gap": 10,
+          "alignItems": "center",
+          "children": [
+            {
+              "type": "frame",
+              "id": "epBpt",
+              "name": "Farframe Tools Icon Box",
+              "width": 26,
+              "height": 26,
+              "fill": "$accent",
+              "cornerRadius": 7,
+              "justifyContent": "center",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "icon",
+                  "id": "q1ebu6",
+                  "name": "Farframe Tools Icon",
+                  "width": 16,
+                  "height": 16,
+                  "icon": "monitor-smartphone",
+                  "library": "lucide",
+                  "weight": 500,
+                  "fill": "$surface"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "id": "H0YHYT",
+              "name": "Product Name",
+              "fill": "$text-primary",
+              "content": "Farframe Tools",
+              "lineHeight": 1.28,
+              "fontFamily": "$font-ui",
+              "fontSize": 14,
+              "fontWeight": "600"
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "woWZb",
+          "name": "Draggable Title Bar Area",
+          "width": "fill_container",
+          "height": 44,
+          "justifyContent": "center",
+          "alignItems": "center",
+          "children": [
+            {
+              "type": "text",
+              "id": "lGTM3",
+              "name": "Drag Hint",
+              "fill": "#A8B2C0",
+              "content": "拖动窗口",
+              "lineHeight": 1.28,
+              "fontFamily": "$font-ui",
+              "fontSize": 11,
+              "fontWeight": "normal"
+            }
+          ]
+        },
+        {
+          "id": "kqkdC",
+          "type": "ref",
+          "ref": "Mt4TO",
+          "name": "Close Button"
+        }
+      ]
+    },
+    {
+      "type": "frame",
+      "id": "MjS9w",
+      "x": 0,
+      "y": 208,
+      "name": "01 - FarframeTools Home",
+      "clip": true,
+      "width": 600,
+      "height": 400,
+      "fill": "$bg-app",
+      "cornerRadius": 14,
+      "stroke": "#C8D4E0",
+      "strokeWidth": 1,
+      "effect": {
+        "type": "shadow",
+        "shadowType": "outer",
+        "color": "#17324A22",
+        "offset": {
+          "x": 0,
+          "y": 8
+        },
+        "blur": 24
+      },
+      "layout": "vertical",
+      "children": [
+        {
+          "id": "Y24voy",
+          "type": "ref",
+          "ref": "H5w84z",
+          "name": "Custom Title Bar",
+          "width": "fill_container",
+          "height": 46
+        },
+        {
+          "type": "frame",
+          "id": "vqs9v",
+          "name": "Window Body",
+          "width": "fill_container",
+          "height": "fill_container",
+          "fill": "$bg-app",
+          "children": [
+            {
+              "type": "frame",
+              "id": "N6FWQ",
+              "name": "Left Navigation",
+              "width": 176,
+              "height": "fill_container",
+              "fill": "$bg-sidebar",
+              "stroke": "$border",
+              "strokeWidth": {
+                "right": 1
+              },
+              "layout": "vertical",
+              "padding": [
+                16,
+                12,
+                14,
+                12
+              ],
+              "justifyContent": "space_between",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "OEOuZ",
+                  "name": "Navigation Tabs",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": 6,
+                  "children": [
+                    {
+                      "id": "q739cF",
+                      "type": "ref",
+                      "ref": "BTibr",
+                      "name": "FarframeTools / Selected",
+                      "width": "fill_container",
+                      "descendants": {
+                        "ksRkG": {
+                          "icon": "house"
+                        },
+                        "B03NrQ": {
+                          "content": "FarframeTools"
+                        }
+                      }
+                    },
+                    {
+                      "id": "RNDLy",
+                      "type": "ref",
+                      "ref": "T7S03w",
+                      "name": "全局设置 / Normal",
+                      "width": "fill_container",
+                      "descendants": {
+                        "ojMrA": {
+                          "icon": "settings"
+                        },
+                        "kLZPM": {
+                          "content": "全局设置"
+                        }
+                      }
+                    },
+                    {
+                      "id": "Rfuu8",
+                      "type": "ref",
+                      "ref": "T7S03w",
+                      "name": "虚拟触控板 / Normal",
+                      "width": "fill_container",
+                      "descendants": {
+                        "ojMrA": {
+                          "icon": "hand"
+                        },
+                        "kLZPM": {
+                          "content": "虚拟触控板"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "qFw5P",
+                  "name": "Tools Agent Sidebar Status",
+                  "width": "fill_container",
+                  "fill": "#EDF8F4",
+                  "cornerRadius": 9,
+                  "layout": "vertical",
+                  "gap": 4,
+                  "padding": 10,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "BPZhI",
+                      "name": "Agent Status Row",
+                      "gap": 7,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "ellipse",
+                          "id": "SEY2T",
+                          "name": "Agent Running Dot",
+                          "fill": "$success",
+                          "width": 7,
+                          "height": 7
+                        },
+                        {
+                          "type": "text",
+                          "id": "ecJob",
+                          "name": "Agent Running Text",
+                          "fill": "$text-primary",
+                          "content": "Tools Agent 运行中",
+                          "fontFamily": "$font-ui",
+                          "fontSize": 12,
+                          "fontWeight": "600"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "hoHMR",
+                      "name": "Agent Status Detail",
+                      "fill": "$text-secondary",
+                      "content": "后台通道已就绪",
+                      "fontFamily": "$font-ui",
+                      "fontSize": 11,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "Y4PYa",
+              "name": "Main Content / Home",
+              "width": "fill_container",
+              "height": "fill_container",
+              "fill": "$bg-app",
+              "layout": "vertical",
+              "gap": 14,
+              "padding": [
+                20,
+                22
+              ],
+              "children": [
+                {
+                  "id": "qXFuW",
+                  "type": "ref",
+                  "ref": "R6zEY",
+                  "name": "Home Page Heading",
+                  "width": "fill_container",
+                  "descendants": {
+                    "Ht2OC": {
+                      "content": "Farframe Tools"
+                    },
+                    "ik87Z": {
+                      "content": "为 Farframe RDP 提供远程输入增强能力"
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "wsLqg",
+                  "name": "Current Connection Overview",
+                  "width": "fill_container",
+                  "fill": "#EAF8F2",
+                  "cornerRadius": 10,
+                  "stroke": "#CDEBDD",
+                  "strokeWidth": 1,
+                  "padding": [
+                    11,
+                    14
+                  ],
+                  "justifyContent": "space_between",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "u0waq",
+                      "name": "Connection Overview Text",
+                      "layout": "vertical",
+                      "gap": 2,
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "KF2gd",
+                          "name": "Connection Label",
+                          "fill": "$text-secondary",
+                          "content": "Farframe RDP 连接状态",
+                          "fontFamily": "$font-ui",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        },
+                        {
+                          "type": "text",
+                          "id": "icdZg",
+                          "name": "Connected Endpoint State",
+                          "fill": "$text-primary",
+                          "content": "Tools 通道通信正常",
+                          "fontFamily": "$font-ui",
+                          "fontSize": 13,
+                          "fontWeight": "600"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "AyfG6",
+                      "type": "ref",
+                      "ref": "Uu9Cc",
+                      "name": "Connected Status",
+                      "descendants": {
+                        "x3YDk": {
+                          "fill": "$success"
+                        },
+                        "QN6ms": {
+                          "content": "已连接",
+                          "fill": "$success"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "wtcC4",
+                  "name": "Home Information Cards",
+                  "width": "fill_container",
+                  "gap": 12,
+                  "children": [
+                    {
+                      "id": "N0tWv",
+                      "type": "ref",
+                      "ref": "UacJC",
+                      "name": "Version Information Card",
+                      "width": "fill_container",
+                      "descendants": {
+                        "oChA6": {
+                          "fill": "#EEF6FF"
+                        },
+                        "UMsZh": {
+                          "icon": "package",
+                          "fill": "$accent"
+                        },
+                        "rKzZc": {
+                          "content": "当前版本"
+                        },
+                        "ggAfC": {
+                          "content": "0.1.1"
+                        },
+                        "DUUnv": {
+                          "content": "Farframe Tools 第一版"
+                        }
+                      }
+                    },
+                    {
+                      "id": "l4lxY",
+                      "type": "ref",
+                      "ref": "UacJC",
+                      "name": "Agent Status Card",
+                      "width": "fill_container",
+                      "descendants": {
+                        "oChA6": {
+                          "fill": "#EDF8F4"
+                        },
+                        "UMsZh": {
+                          "icon": "activity",
+                          "fill": "$success"
+                        },
+                        "rKzZc": {
+                          "content": "Tools Agent"
+                        },
+                        "ggAfC": {
+                          "content": "运行中",
+                          "fill": "$success"
+                        },
+                        "DUUnv": {
+                          "content": "正在等待并维护 Tools 通道"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "frame",
+      "id": "D4QVj6",
+      "x": 680,
+      "y": 208,
+      "name": "02 - Global Settings",
+      "clip": true,
+      "width": 600,
+      "height": 400,
+      "fill": "$bg-app",
+      "cornerRadius": 14,
+      "stroke": "#C8D4E0",
+      "strokeWidth": 1,
+      "effect": {
+        "type": "shadow",
+        "shadowType": "outer",
+        "color": "#17324A22",
+        "offset": {
+          "x": 0,
+          "y": 8
+        },
+        "blur": 24
+      },
+      "layout": "vertical",
+      "children": [
+        {
+          "id": "h1H3s",
+          "type": "ref",
+          "ref": "H5w84z",
+          "name": "Custom Title Bar",
+          "width": "fill_container",
+          "height": 46
+        },
+        {
+          "type": "frame",
+          "id": "z3RmVM",
+          "name": "Window Body",
+          "width": "fill_container",
+          "height": "fill_container",
+          "fill": "$bg-app",
+          "children": [
+            {
+              "type": "frame",
+              "id": "K1xVNx",
+              "name": "Left Navigation",
+              "width": 176,
+              "height": "fill_container",
+              "fill": "$bg-sidebar",
+              "stroke": "$border",
+              "strokeWidth": {
+                "right": 1
+              },
+              "layout": "vertical",
+              "padding": [
+                16,
+                12,
+                14,
+                12
+              ],
+              "justifyContent": "space_between",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "n5COwM",
+                  "name": "Navigation Tabs",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": 6,
+                  "children": [
+                    {
+                      "id": "JTOfW",
+                      "type": "ref",
+                      "ref": "T7S03w",
+                      "name": "FarframeTools / Normal",
+                      "width": "fill_container",
+                      "descendants": {
+                        "ojMrA": {
+                          "icon": "house"
+                        },
+                        "kLZPM": {
+                          "content": "FarframeTools"
+                        }
+                      }
+                    },
+                    {
+                      "id": "uwJGK",
+                      "type": "ref",
+                      "ref": "BTibr",
+                      "name": "全局设置 / Selected",
+                      "width": "fill_container",
+                      "descendants": {
+                        "ksRkG": {
+                          "icon": "settings"
+                        },
+                        "B03NrQ": {
+                          "content": "全局设置"
+                        }
+                      }
+                    },
+                    {
+                      "id": "n2bhmh",
+                      "type": "ref",
+                      "ref": "T7S03w",
+                      "name": "虚拟触控板 / Normal",
+                      "width": "fill_container",
+                      "descendants": {
+                        "ojMrA": {
+                          "icon": "hand"
+                        },
+                        "kLZPM": {
+                          "content": "虚拟触控板"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "JO6HY",
+                  "name": "Tools Agent Sidebar Status",
+                  "width": "fill_container",
+                  "fill": "#EDF8F4",
+                  "cornerRadius": 9,
+                  "layout": "vertical",
+                  "gap": 4,
+                  "padding": 10,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "weP0u",
+                      "name": "Agent Status Row",
+                      "gap": 7,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "ellipse",
+                          "id": "W0jw0U",
+                          "name": "Agent Running Dot",
+                          "fill": "$success",
+                          "width": 7,
+                          "height": 7
+                        },
+                        {
+                          "type": "text",
+                          "id": "BskJp",
+                          "name": "Agent Running Text",
+                          "fill": "$text-primary",
+                          "content": "Tools Agent 运行中",
+                          "fontFamily": "$font-ui",
+                          "fontSize": 12,
+                          "fontWeight": "600"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "nsbmf",
+                      "name": "Agent Status Detail",
+                      "fill": "$text-secondary",
+                      "content": "后台通道已就绪",
+                      "fontFamily": "$font-ui",
+                      "fontSize": 11,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "E1X4W",
+              "name": "Main Content / Global Settings",
+              "width": "fill_container",
+              "height": "fill_container",
+              "fill": "$bg-app",
+              "layout": "vertical",
+              "gap": 18,
+              "padding": [
+                20,
+                22
+              ],
+              "children": [
+                {
+                  "id": "jQ1yB",
+                  "type": "ref",
+                  "ref": "R6zEY",
+                  "name": "Global Settings Page Heading",
+                  "width": "fill_container",
+                  "descendants": {
+                    "Ht2OC": {
+                      "content": "全局设置"
+                    },
+                    "ik87Z": {
+                      "content": "管理 Farframe Tools 的通用行为"
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "pr3WP",
+                  "name": "Global Settings List",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "layout": "vertical",
+                  "gap": 10,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "fdd8b",
+                      "name": "Connection Lifecycle Section Header",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 3,
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "jpCy3",
+                          "name": "Connection Lifecycle Section Title",
+                          "fill": "$text-primary",
+                          "content": "连接生命周期",
+                          "fontFamily": "$font-ui",
+                          "fontSize": 13,
+                          "fontWeight": "600"
+                        },
+                        {
+                          "type": "text",
+                          "id": "poiLr",
+                          "name": "Connection Lifecycle Section Description",
+                          "fill": "$text-secondary",
+                          "content": "控制远程会话结束后的客户端行为",
+                          "fontFamily": "$font-ui",
+                          "fontSize": 11,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "n2V0i",
+                      "name": "Setting / Auto Exit On RDP Disconnect",
+                      "width": "fill_container",
+                      "fill": "$surface",
+                      "cornerRadius": 12,
+                      "stroke": "$border",
+                      "strokeWidth": 1,
+                      "effect": {
+                        "type": "shadow",
+                        "shadowType": "outer",
+                        "color": "#1A385710",
+                        "offset": {
+                          "x": 0,
+                          "y": 2
+                        },
+                        "blur": 10
+                      },
+                      "gap": 16,
+                      "padding": 16,
+                      "justifyContent": "space_between",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "m6bvYp",
+                          "name": "Auto Exit Setting Identity",
+                          "width": "fill_container",
+                          "gap": 12,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "Gty05",
+                              "name": "Auto Exit Icon Box",
+                              "width": 38,
+                              "height": 38,
+                              "fill": "$surface-soft",
+                              "cornerRadius": 10,
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "i5TNuf",
+                                  "name": "Auto Exit Icon",
+                                  "width": 19,
+                                  "height": 19,
+                                  "icon": "log-out",
+                                  "library": "lucide",
+                                  "weight": 500,
+                                  "fill": "$accent"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "xTy0g",
+                              "name": "Auto Exit Setting Copy",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 5,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "OgGKC",
+                                  "name": "Auto Exit Setting Label",
+                                  "fill": "$text-primary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "当远程 RDP 断开时，自动退出客户端程序",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 14,
+                                  "fontWeight": "600"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "L2vXB",
+                                  "name": "Auto Exit Setting Description",
+                                  "fill": "$text-secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "开启后，远程会话断开将自动结束 Farframe Tools；关闭时程序继续驻留系统托盘。",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 11,
+                                  "fontWeight": "normal"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "yacWy",
+                          "name": "Auto Exit Toggle Control",
+                          "layout": "vertical",
+                          "gap": 6,
+                          "alignItems": "end",
+                          "children": [
+                            {
+                              "id": "HMnxs",
+                              "type": "ref",
+                              "ref": "MrP0e",
+                              "name": "Auto Exit Toggle / Off"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "frame",
+      "id": "ZeX3t",
+      "x": 1360,
+      "y": 208,
+      "name": "03 - Virtual Touchpad",
+      "clip": true,
+      "width": 600,
+      "height": 400,
+      "fill": "$bg-app",
+      "cornerRadius": 14,
+      "stroke": "#C8D4E0",
+      "strokeWidth": 1,
+      "effect": {
+        "type": "shadow",
+        "shadowType": "outer",
+        "color": "#17324A22",
+        "offset": {
+          "x": 0,
+          "y": 8
+        },
+        "blur": 24
+      },
+      "layout": "vertical",
+      "children": [
+        {
+          "id": "BYXwb",
+          "type": "ref",
+          "ref": "H5w84z",
+          "name": "Custom Title Bar",
+          "width": "fill_container",
+          "height": 46
+        },
+        {
+          "type": "frame",
+          "id": "x9ScJM",
+          "name": "Window Body",
+          "width": "fill_container",
+          "height": "fill_container",
+          "fill": "$bg-app",
+          "children": [
+            {
+              "type": "frame",
+              "id": "l9Wb6F",
+              "name": "Left Navigation",
+              "width": 176,
+              "height": "fill_container",
+              "fill": "$bg-sidebar",
+              "stroke": "$border",
+              "strokeWidth": {
+                "right": 1
+              },
+              "layout": "vertical",
+              "padding": [
+                16,
+                12,
+                14,
+                12
+              ],
+              "justifyContent": "space_between",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "yA5O3",
+                  "name": "Navigation Tabs",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": 6,
+                  "children": [
+                    {
+                      "id": "pN2fD",
+                      "type": "ref",
+                      "ref": "T7S03w",
+                      "name": "FarframeTools / Normal",
+                      "width": "fill_container",
+                      "descendants": {
+                        "ojMrA": {
+                          "icon": "house"
+                        },
+                        "kLZPM": {
+                          "content": "FarframeTools"
+                        }
+                      }
+                    },
+                    {
+                      "id": "AqoMt",
+                      "type": "ref",
+                      "ref": "T7S03w",
+                      "name": "全局设置 / Normal",
+                      "width": "fill_container",
+                      "descendants": {
+                        "ojMrA": {
+                          "icon": "settings"
+                        },
+                        "kLZPM": {
+                          "content": "全局设置"
+                        }
+                      }
+                    },
+                    {
+                      "id": "i3lgO",
+                      "type": "ref",
+                      "ref": "BTibr",
+                      "name": "虚拟触控板 / Selected",
+                      "width": "fill_container",
+                      "descendants": {
+                        "ksRkG": {
+                          "icon": "hand"
+                        },
+                        "B03NrQ": {
+                          "content": "虚拟触控板"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "dTqGi",
+                  "name": "Tools Agent Sidebar Status",
+                  "width": "fill_container",
+                  "fill": "#EEF3F7",
+                  "cornerRadius": 9,
+                  "layout": "vertical",
+                  "gap": 4,
+                  "padding": 10,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "weMZV",
+                      "name": "Agent Status Row",
+                      "gap": 7,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "ellipse",
+                          "id": "RJ0Yu",
+                          "name": "Agent Waiting Dot",
+                          "fill": "#7F91A6",
+                          "width": 7,
+                          "height": 7
+                        },
+                        {
+                          "type": "text",
+                          "id": "SlR3T",
+                          "name": "Agent Waiting Text",
+                          "fill": "$text-primary",
+                          "content": "Tools Agent 运行中",
+                          "fontFamily": "$font-ui",
+                          "fontSize": 12,
+                          "fontWeight": "600"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "wiIOu",
+                      "name": "Agent Status Detail",
+                      "fill": "$text-secondary",
+                      "content": "等待 RDP 连接",
+                      "fontFamily": "$font-ui",
+                      "fontSize": 11,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "f1gX8r",
+              "name": "Main Content / Virtual Touchpad",
+              "width": "fill_container",
+              "height": "fill_container",
+              "fill": "$bg-app",
+              "layout": "vertical",
+              "gap": 14,
+              "padding": [
+                20,
+                22
+              ],
+              "children": [
+                {
+                  "id": "GoA6n",
+                  "type": "ref",
+                  "ref": "R6zEY",
+                  "name": "Virtual Touchpad Page Heading",
+                  "width": "fill_container",
+                  "descendants": {
+                    "Ht2OC": {
+                      "content": "虚拟触控板"
+                    },
+                    "ik87Z": {
+                      "content": "控制远程会话的虚拟精确式触控板能力"
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "P2fuYL",
+                  "name": "Tools Agent Connection Status",
+                  "width": "fill_container",
+                  "fill": "#EEF3F7",
+                  "cornerRadius": 9,
+                  "padding": [
+                    9,
+                    12
+                  ],
+                  "justifyContent": "space_between",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "PHe3i",
+                      "name": "Agent Connection Label Group",
+                      "gap": 8,
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "Dwamy",
+                          "name": "Tools Channel Icon",
+                          "width": 16,
+                          "height": 16,
+                          "icon": "radio",
+                          "library": "lucide",
+                          "fill": "$text-secondary"
+                        },
+                        {
+                          "type": "text",
+                          "id": "YCvGK",
+                          "name": "Tools Agent Connection Label",
+                          "fill": "$text-primary",
+                          "content": "Tools Agent 连接状态",
+                          "fontFamily": "$font-ui",
+                          "fontSize": 12,
+                          "fontWeight": "600"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "zDJ8t",
+                      "type": "ref",
+                      "ref": "Uu9Cc",
+                      "name": "Waiting Connection Status",
+                      "descendants": {
+                        "x3YDk": {
+                          "fill": "#7F91A6"
+                        },
+                        "QN6ms": {
+                          "content": "等待 Farframe RDP 连接",
+                          "fill": "$text-secondary",
+                          "fontSize": 12
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "Yi35e",
+                  "name": "Virtual Touchpad Main Setting Card",
+                  "width": "fill_container",
+                  "fill": "$surface",
+                  "cornerRadius": 12,
+                  "stroke": "$border",
+                  "strokeWidth": 1,
+                  "effect": {
+                    "type": "shadow",
+                    "shadowType": "outer",
+                    "color": "#1A385710",
+                    "offset": {
+                      "x": 0,
+                      "y": 2
+                    },
+                    "blur": 10
+                  },
+                  "layout": "vertical",
+                  "gap": 12,
+                  "padding": 16,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "r3jv1",
+                      "name": "Touchpad Setting Header",
+                      "width": "fill_container",
+                      "justifyContent": "space_between",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "YlzU2",
+                          "name": "Touchpad Feature Identity",
+                          "gap": 11,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "SAGWl",
+                              "name": "Touchpad Icon Box",
+                              "width": 38,
+                              "height": 38,
+                              "fill": "$surface-soft",
+                              "cornerRadius": 10,
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "ExJM7",
+                                  "name": "Virtual Touchpad Icon",
+                                  "width": 19,
+                                  "height": 19,
+                                  "icon": "mouse-pointer-2",
+                                  "library": "lucide",
+                                  "weight": 500,
+                                  "fill": "$accent"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "avA2r",
+                              "name": "Touchpad Feature Text",
+                              "layout": "vertical",
+                              "gap": 3,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "ytTDK",
+                                  "name": "Touchpad Feature Name",
+                                  "fill": "$text-primary",
+                                  "content": "虚拟触控板客户端",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": 14,
+                                  "fontWeight": "600"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "ZyTn6",
+                                  "name": "Feature Enabled Status",
+                                  "gap": 6,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "ellipse",
+                                      "id": "U3WxUG",
+                                      "name": "Feature Enabled Dot",
+                                      "fill": "$teal",
+                                      "width": 7,
+                                      "height": 7
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "kaM6r",
+                                      "name": "Feature Enabled Text",
+                                      "fill": "$teal",
+                                      "content": "功能已启用",
+                                      "fontFamily": "$font-ui",
+                                      "fontSize": 12,
+                                      "fontWeight": "600"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": "nGR09",
+                          "type": "ref",
+                          "ref": "g8sc2S",
+                          "name": "Virtual Touchpad Toggle / On"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "YD6SG",
+                      "name": "Touchpad Behavior Description",
+                      "fill": "$text-secondary",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "启用后，Farframe Tools 将允许远程会话使用虚拟精确式触控板。关闭后，远程触控板手势将立即停止。",
+                      "lineHeight": 1.42,
+                      "fontFamily": "$font-ui",
+                      "fontSize": 12,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "Z0pGio",
+                  "name": "Touchpad Scope Notice",
+                  "width": "fill_container",
+                  "gap": 8,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "icon",
+                      "id": "CcwbV",
+                      "name": "Scope Information Icon",
+                      "width": 15,
+                      "height": 15,
+                      "icon": "info",
+                      "library": "lucide",
+                      "fill": "$text-muted"
+                    },
+                    {
+                      "type": "text",
+                      "id": "zcCyW",
+                      "name": "Touchpad Scope Text",
+                      "fill": "$text-muted",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "此设置只影响虚拟触控板客户端，不影响标准鼠标和滚轮输入。",
+                      "fontFamily": "$font-ui",
+                      "fontSize": 11,
+                      "fontWeight": "normal"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variables": {
+    "bg-app": {
+      "type": "color",
+      "value": "#F4F8FB"
+    },
+    "bg-sidebar": {
+      "type": "color",
+      "value": "#F8FAFC"
+    },
+    "surface": {
+      "type": "color",
+      "value": "#FFFFFF"
+    },
+    "surface-soft": {
+      "type": "color",
+      "value": "#EEF6FF"
+    },
+    "accent": {
+      "type": "color",
+      "value": "#1677D2"
+    },
+    "accent-strong": {
+      "type": "color",
+      "value": "#0D5FAE"
+    },
+    "teal": {
+      "type": "color",
+      "value": "#0F8F8A"
+    },
+    "text-primary": {
+      "type": "color",
+      "value": "#172033"
+    },
+    "text-secondary": {
+      "type": "color",
+      "value": "#5E6C80"
+    },
+    "text-muted": {
+      "type": "color",
+      "value": "#8793A5"
+    },
+    "border": {
+      "type": "color",
+      "value": "#DCE5EE"
+    },
+    "success": {
+      "type": "color",
+      "value": "#20945B"
+    },
+    "danger-soft": {
+      "type": "color",
+      "value": "#FDEBEC"
+    },
+    "danger": {
+      "type": "color",
+      "value": "#C93E4F"
+    },
+    "font-ui": {
+      "type": "string",
+      "value": "Inter"
+    }
+  },
+  "fileToken": "16eb2636-de6e-4b1a-93e7-dd1314acbca2"
+}

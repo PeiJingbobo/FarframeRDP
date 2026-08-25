@@ -676,6 +676,28 @@ final class FarframeRDPTests: XCTestCase {
         manager.closeRemoteWindow()
     }
 
+    func testRemoteToolsFeedbackUsesNonModalWindowToast() {
+        let manager = RemoteSessionWindowManager()
+        manager.toastDisplayDuration = .seconds(30)
+        manager.openRemoteWindow()
+
+        manager.showToast(
+            title: "安装包已复制",
+            message: "请在 Windows 资源管理器中按 Ctrl+V。",
+            symbolName: "checkmark.circle.fill"
+        )
+
+        XCTAssertTrue(manager.toastIsVisible)
+        XCTAssertEqual(manager.displayedToastTitle, "安装包已复制")
+        XCTAssertEqual(
+            manager.displayedToastMessage,
+            "请在 Windows 资源管理器中按 Ctrl+V。"
+        )
+        XCTAssertTrue(manager.toastAllowsRemoteInput)
+        XCTAssertFalse(manager.remoteWindowHasAttachedSheet)
+        manager.closeRemoteWindow()
+    }
+
     func testToolsInstallerCanPublishMSIAsLocalFileClipboardContent() throws {
         let pasteboard = NSPasteboard(name: NSPasteboard.Name(UUID().uuidString))
         let controller = RemoteClipboardController(pasteboard: pasteboard)

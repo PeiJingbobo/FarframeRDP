@@ -935,9 +935,10 @@ struct ConnectionLibraryView: View {
         } catch {
             self.toolsInstallerPackage = nil
             remoteWindowManager.toolsInstallerPackageAvailable = false
-            showNotice(
+            remoteWindowManager.showToast(
                 title: "Tools 安装包不可用",
-                message: "安装包校验失败，请重新生成并启动应用。"
+                message: "安装包校验失败，请重新生成并启动应用。",
+                symbolName: "exclamationmark.triangle.fill"
             )
             return nil
         }
@@ -945,23 +946,26 @@ struct ConnectionLibraryView: View {
 
     private func copyToolsInstallerToWindowsClipboard() {
         guard sessionCoordinator.canPublishClipboardFiles else {
-            showNotice(
+            remoteWindowManager.showToast(
                 title: "无法复制到 Windows",
-                message: "当前会话未启用从 Mac 到 Windows 的文件剪贴板。请在连接配置中启用剪贴板、文件以及 Mac 到 Windows 传输。"
+                message: "当前会话未启用从 Mac 到 Windows 的文件剪贴板。请在连接配置中启用剪贴板、文件以及 Mac 到 Windows 传输。",
+                symbolName: "exclamationmark.triangle.fill"
             )
             return
         }
         guard let package = validatedToolsInstallerPackage(),
               clipboardController.copyLocalFiles([package.installerURL]) else {
-            showNotice(
+            remoteWindowManager.showToast(
                 title: "无法复制安装包",
-                message: "无法把 MSI 写入文件剪贴板，请检查安装包后重试。"
+                message: "无法把 MSI 写入文件剪贴板，请检查安装包后重试。",
+                symbolName: "exclamationmark.triangle.fill"
             )
             return
         }
-        showNotice(
+        remoteWindowManager.showToast(
             title: "安装包已复制",
-            message: "请在 Windows 资源管理器的目标文件夹中按 Ctrl+V。此操作会替换 Mac 当前剪贴板内容。"
+            message: "请在 Windows 资源管理器的目标文件夹中按 Ctrl+V。此操作会替换 Mac 当前剪贴板内容。",
+            symbolName: "checkmark.circle.fill"
         )
     }
 

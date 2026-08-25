@@ -3,7 +3,12 @@
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 mod protocol;
 #[cfg(target_os = "windows")]
+mod reconnect_task;
+#[cfg(target_os = "windows")]
+mod settings;
+#[cfg(target_os = "windows")]
 mod tray;
+mod ui_state;
 
 use std::env;
 #[cfg(target_os = "windows")]
@@ -18,6 +23,8 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 #[cfg(target_os = "windows")]
 use std::ptr;
 #[cfg(target_os = "windows")]
+use std::sync::Arc;
+#[cfg(target_os = "windows")]
 use std::thread;
 #[cfg(target_os = "windows")]
 use std::time::Duration;
@@ -29,6 +36,8 @@ use protocol::{
     SUPPORTED_CAPABILITIES, decode_channel_chunk, decode_hello_ack, decode_touch_frame,
     encode_hello,
 };
+#[cfg(target_os = "windows")]
+use ui_state::{UiState, should_exit_after_rdp_disconnect};
 
 const PRODUCT_NAME: &str = "Farframe Tools Agent";
 #[cfg(target_os = "windows")]
@@ -51,6 +60,8 @@ const SYNCHRONIZE: u32 = 0x0010_0000;
 const WAIT_OBJECT_0: u32 = 0;
 #[cfg(target_os = "windows")]
 const STOP_EVENT_NAME: &str = "Local\\FarframeToolsAgentStop-v1";
+#[cfg(target_os = "windows")]
+const OPEN_EVENT_NAME: &str = "Local\\FarframeToolsAgentOpen-v1";
 
 #[cfg(target_os = "windows")]
 #[link(name = "Wtsapi32")]
@@ -93,6 +104,74 @@ struct Channel(*mut c_void);
 
 #[cfg(target_os = "windows")]
 struct StopEvent(*mut c_void);
+
+#[cfg(target_os = "windows")]
+struct OpenEvent(*mut c_void);
+
+#[cfg(target_os = "windows")]
+impl OpenEvent {
+    fn name() -> Vec<u16> {
+        OPEN_EVENT_NAME.encode_utf16().chain(Some(0)).collect()
+    }
+
+    fn create() -> Result<Self, String> {
+        let name = Self::name();
+        let handle = unsafe { CreateEventW(ptr::null(), 0, 0, name.as_ptr()) };
+        if handle.is_null() {
+            Err(format!("open-event-create-error-{}", unsafe {
+                GetLastError()
+            }))
+        } else {
+            Ok(Self(handle))
+        }
+    }
+
+    fn request_existing() -> Result<bool, String> {
+        let name = Self::name();
+        let handle = unsafe { OpenEventW(EVENT_MODIFY_STATE, 0, name.as_ptr()) };
+        if handle.is_null() {
+            return Ok(false);
+        }
+        if unsafe { SetEvent(handle) } == 0 {
+            let error = unsafe { GetLastError() };
+            unsafe { CloseHandle(handle) };
+            return Err(format!("open-event-signal-error-{error}"));
+        }
+        unsafe { CloseHandle(handle) };
+        Ok(true)
+    }
+
+    fn signal(&self) -> Result<(), String> {
+        if unsafe { SetEvent(self.0) } == 0 {
+            Err(format!("open-event-signal-error-{}", unsafe {
+                GetLastError()
+            }))
+        } else {
+            Ok(())
+        }
+    }
+
+    fn existing_is_signaled() -> bool {
+        let name = Self::name();
+        let handle = unsafe { OpenEventW(SYNCHRONIZE, 0, name.as_ptr()) };
+        if handle.is_null() {
+            return false;
+        }
+        let signaled = (unsafe { WaitForSingleObject(handle, 0) }) == WAIT_OBJECT_0;
+        unsafe { CloseHandle(handle) };
+        signaled
+    }
+}
+
+#[cfg(target_os = "windows")]
+impl Drop for OpenEvent {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { CloseHandle(self.0) };
+            self.0 = ptr::null_mut();
+        }
+    }
+}
 
 #[cfg(target_os = "windows")]
 impl StopEvent {
@@ -148,6 +227,16 @@ impl StopEvent {
         (unsafe { WaitForSingleObject(self.0, 0) }) == WAIT_OBJECT_0
     }
 
+    fn signal(&self) -> Result<(), String> {
+        if unsafe { SetEvent(self.0) } == 0 {
+            Err(format!("stop-event-signal-error-{}", unsafe {
+                GetLastError()
+            }))
+        } else {
+            Ok(())
+        }
+    }
+
     fn existing_is_signaled() -> bool {
         let name = Self::name();
         let handle = unsafe { OpenEventW(SYNCHRONIZE, 0, name.as_ptr()) };
@@ -168,6 +257,11 @@ fn request_agent_stop() -> Result<(), String> {
 #[cfg(target_os = "windows")]
 fn agent_stop_requested() -> bool {
     StopEvent::existing_is_signaled()
+}
+
+#[cfg(target_os = "windows")]
+fn agent_open_requested() -> bool {
+    OpenEvent::existing_is_signaled()
 }
 
 #[cfg(target_os = "windows")]
@@ -373,57 +467,158 @@ fn parsed_version() -> (u16, u16, u16) {
 }
 
 #[cfg(target_os = "windows")]
-fn serve_once(stop_event: &StopEvent) -> Result<(), String> {
-    let channel = Channel::open().map_err(|error| format!("open-error-{error}"))?;
+struct SessionUiGuard(Arc<UiState>);
+
+#[cfg(target_os = "windows")]
+impl Drop for SessionUiGuard {
+    fn drop(&mut self) {
+        self.0.set_touchpad_client_running(false);
+        self.0.set_channel_connected(false);
+    }
+}
+
+#[cfg(target_os = "windows")]
+enum ServeOnceResult {
+    StopRequested,
+    ChannelDisconnected(String),
+    Failed(String),
+}
+
+#[cfg(target_os = "windows")]
+fn serve_once(stop_event: &StopEvent, ui_state: &Arc<UiState>) -> ServeOnceResult {
+    ui_state.set_channel_connected(false);
+    ui_state.set_touchpad_client_running(false);
+    let channel = match Channel::open() {
+        Ok(channel) => channel,
+        Err(error) => return ServeOnceResult::Failed(format!("open-error-{error}")),
+    };
     let hello = encode_hello(parsed_version(), SUPPORTED_CAPABILITIES, MAX_CONTACTS);
-    channel
-        .write(&hello)
-        .map_err(|error| format!("hello-write-error-{error}"))?;
-    let response = channel
-        .read(5_000)
-        .map_err(|error| format!("hello-{error}"))?
-        .ok_or_else(|| "hello-timeout".to_owned())?;
-    let ack = decode_hello_ack(&response).map_err(str::to_owned)?;
+    if let Err(error) = channel.write(&hello) {
+        return ServeOnceResult::Failed(format!("hello-write-error-{error}"));
+    }
+    let response = match channel.read(5_000) {
+        Ok(Some(response)) => response,
+        Ok(None) => return ServeOnceResult::Failed("hello-timeout".to_owned()),
+        Err(error) => return ServeOnceResult::Failed(format!("hello-{error}")),
+    };
+    let ack = match decode_hello_ack(&response) {
+        Ok(ack) => ack,
+        Err(error) => return ServeOnceResult::Failed(error.to_owned()),
+    };
     println!(
         "state=ready protocol=1.0 capabilities={}",
         ack.accepted_capabilities
     );
     if ack.accepted_capabilities & CAPABILITY_TOUCH_INJECTION == 0 {
-        return Err("touch-injection-capability-rejected".to_owned());
+        return ServeOnceResult::Failed("touch-injection-capability-rejected".to_owned());
     }
-    let mut touchpad = TouchpadClient::launch()?;
+    ui_state.set_channel_connected(true);
+    let _ui_guard = SessionUiGuard(Arc::clone(ui_state));
+    let mut touchpad: Option<TouchpadClient> = None;
     loop {
         if stop_event.is_signaled() {
-            return Ok(());
+            return ServeOnceResult::StopRequested;
         }
-        match channel.read(1_000) {
+        let enabled = ui_state.snapshot().touchpad_enabled;
+        if enabled && touchpad.is_none() {
+            touchpad = match TouchpadClient::launch() {
+                Ok(client) => Some(client),
+                Err(error) => return ServeOnceResult::Failed(error),
+            };
+            ui_state.set_touchpad_client_running(true);
+        } else if !enabled && touchpad.is_some() {
+            touchpad.take();
+            ui_state.set_touchpad_client_running(false);
+        }
+        match channel.read(250) {
             Ok(None) => {}
-            Ok(Some(message)) => touchpad.send(&message)?,
-            Err(error) => return Err(format!("channel-closed-{error}")),
+            Ok(Some(message)) => {
+                if let Some(client) = touchpad.as_mut() {
+                    if let Err(error) = client.send(&message) {
+                        return ServeOnceResult::Failed(error);
+                    }
+                }
+            }
+            Err(error) => {
+                return ServeOnceResult::ChannelDisconnected(format!("channel-closed-{error}"));
+            }
         }
     }
 }
 
 #[cfg(target_os = "windows")]
-fn run_agent() -> ExitCode {
+fn run_agent(
+    already_running_is_success: bool,
+    ensure_reconnect_task: bool,
+    show_on_start: bool,
+) -> ExitCode {
     let stop_event = match StopEvent::create() {
         Ok(event) => event,
+        Err(error) if already_running_is_success && error == "agent-already-running" => {
+            return ExitCode::SUCCESS;
+        }
         Err(error) => {
             eprintln!("Farframe Tools could not start: {error}");
             return ExitCode::from(1);
         }
     };
-    if let Err(error) = tray::start() {
-        eprintln!("Farframe Tools could not start its tray icon: {error}");
-        return ExitCode::from(1);
+    let _open_event = match OpenEvent::create() {
+        Ok(event) => event,
+        Err(error) => {
+            eprintln!("Farframe Tools could not create its activation event: {error}");
+            return ExitCode::from(1);
+        }
+    };
+    if show_on_start {
+        if let Err(error) = _open_event.signal() {
+            eprintln!("Farframe Tools could not request its initial window: {error}");
+            return ExitCode::from(1);
+        }
     }
+    if ensure_reconnect_task {
+        if let Err(error) = reconnect_task::register() {
+            eprintln!("Farframe Tools could not register its reconnect task: {error}");
+        }
+    }
+    let ui_state = Arc::new(UiState::new());
+    match settings::load_auto_exit_on_disconnect() {
+        Ok(enabled) => ui_state.set_auto_exit_on_disconnect(enabled),
+        Err(error) => eprintln!("Farframe Tools could not read its settings: {error}"),
+    }
+    let tray = match tray::start(Arc::clone(&ui_state)) {
+        Ok(tray) => tray,
+        Err(error) => {
+            eprintln!("Farframe Tools could not start its tray icon: {error}");
+            return ExitCode::from(1);
+        }
+    };
     loop {
-        match serve_once(&stop_event) {
-            Ok(()) => return ExitCode::SUCCESS,
-            Err(error) => eprintln!("Farframe Tools channel unavailable: {error}"),
+        match serve_once(&stop_event, &ui_state) {
+            ServeOnceResult::StopRequested => {
+                tray.wait();
+                return ExitCode::SUCCESS;
+            }
+            ServeOnceResult::ChannelDisconnected(error)
+                if should_exit_after_rdp_disconnect(
+                    ui_state.snapshot().auto_exit_on_disconnect,
+                    true,
+                ) =>
+            {
+                eprintln!("Farframe Tools is exiting after RDP disconnect: {error}");
+                if let Err(stop_error) = stop_event.signal() {
+                    eprintln!("Farframe Tools could not stop its tray icon: {stop_error}");
+                    return ExitCode::from(1);
+                }
+                tray.wait();
+                return ExitCode::SUCCESS;
+            }
+            ServeOnceResult::ChannelDisconnected(error) | ServeOnceResult::Failed(error) => {
+                eprintln!("Farframe Tools channel unavailable: {error}");
+            }
         }
         for _ in 0..10 {
             if stop_event.is_signaled() {
+                tray.wait();
                 return ExitCode::SUCCESS;
             }
             thread::sleep(Duration::from_millis(100));
@@ -431,8 +626,24 @@ fn run_agent() -> ExitCode {
     }
 }
 
+#[cfg(target_os = "windows")]
+fn open_agent() -> ExitCode {
+    match OpenEvent::request_existing() {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => run_agent(false, true, true),
+        Err(error) => {
+            eprintln!("Farframe Tools could not activate its existing window: {error}");
+            ExitCode::from(1)
+        }
+    }
+}
+
 #[cfg(not(target_os = "windows"))]
-fn run_agent() -> ExitCode {
+fn run_agent(
+    _already_running_is_success: bool,
+    _ensure_reconnect_task: bool,
+    _show_on_start: bool,
+) -> ExitCode {
     eprintln!("Farframe Tools Agent can only run on Windows");
     ExitCode::from(1)
 }
@@ -452,9 +663,29 @@ fn main() -> ExitCode {
             );
             ExitCode::SUCCESS
         }
-        Some("run") => run_agent(),
+        Some("run") => run_agent(false, true, false),
         #[cfg(target_os = "windows")]
-        None => run_agent(),
+        Some("open") => open_agent(),
+        #[cfg(target_os = "windows")]
+        Some("ensure-running") => run_agent(true, false, false),
+        #[cfg(target_os = "windows")]
+        None => open_agent(),
+        #[cfg(target_os = "windows")]
+        Some("register-reconnect-task") => match reconnect_task::register() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("Farframe Tools could not register its reconnect task: {error}");
+                ExitCode::from(1)
+            }
+        },
+        #[cfg(target_os = "windows")]
+        Some("unregister-reconnect-task") => match reconnect_task::unregister() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("Farframe Tools could not unregister its reconnect task: {error}");
+                ExitCode::from(1)
+            }
+        },
         #[cfg(target_os = "windows")]
         Some("stop") => match StopEvent::signal_existing() {
             Ok(()) => ExitCode::SUCCESS,
@@ -464,7 +695,9 @@ fn main() -> ExitCode {
             }
         },
         _ => {
-            eprintln!("usage: farframe-tools-agent.exe [--version|status|run|stop]");
+            eprintln!(
+                "usage: farframe-tools-agent.exe [--version|status|run|open|ensure-running|stop|register-reconnect-task|unregister-reconnect-task]"
+            );
             ExitCode::from(2)
         }
     }

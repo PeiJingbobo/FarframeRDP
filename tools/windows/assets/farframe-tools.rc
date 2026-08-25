@@ -1,0 +1,3 @@
+#define IDI_FARFRAME_TOOLS 101
+
+IDI_FARFRAME_TOOLS ICON "farframe-tools.ico"

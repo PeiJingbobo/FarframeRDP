@@ -73,6 +73,7 @@ struct SettingsView: View {
     @State private var showingClearConfirmation = false
     @State private var clearResultMessage: String?
     @State private var isClearingLocalData = false
+    @State private var toolsInstallerPackage: ToolsInstallerPackage?
 
     var body: some View {
         HStack(spacing: 0) {
@@ -115,6 +116,9 @@ struct SettingsView: View {
             Button("好", role: .cancel) {}
         } message: {
             Text(clearResultMessage ?? "")
+        }
+        .onAppear {
+            toolsInstallerPackage = ToolsInstallerPackage.locate()
         }
     }
 
@@ -293,6 +297,30 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+
+                if let toolsInstallerPackage {
+                    LabeledContent(
+                        "Farframe Tools 安装包",
+                        value: toolsInstallerPackage.manifest.version
+                    )
+
+                    Text("连接远端 Windows 后，可从远程窗口的“工具”菜单将 MSI 复制到 Windows 剪贴板并完成安装。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Button("在“访达”中打开安装包目录") {
+                        NSWorkspace.shared.activateFileViewerSelecting([
+                            toolsInstallerPackage.installerURL,
+                        ])
+                    }
+                } else {
+                    Label(
+                        "当前 App 未包含可验证的 Tools 安装包",
+                        systemImage: "exclamationmark.triangle"
+                    )
+                    .foregroundStyle(.secondary)
+                }
 
                 Button("恢复触控板默认设置") {
                     trackpadSettings.restoreDefaults()

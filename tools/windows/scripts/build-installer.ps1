@@ -3,7 +3,7 @@ param(
     [ValidateSet("x64")]
     [string] $Architecture = "x64",
     [ValidatePattern("^[0-9]+\.[0-9]+\.[0-9]+$")]
-    [string] $Version = "0.1.1",
+    [string] $Version = "0.1.4",
     [string] $OutputDirectory
 )
 
@@ -88,6 +88,10 @@ try {
     if (-not (Test-Path -LiteralPath $thirdPartyNotices -PathType Leaf)) {
         throw "Expected third-party notices file is unavailable."
     }
+    $appIcon = Join-Path $workspace "assets\farframe-tools.ico"
+    if (-not (Test-Path -LiteralPath $appIcon -PathType Leaf)) {
+        throw "Expected Farframe Tools application icon is unavailable."
+    }
 
     New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
     $existingCabinets = @(Get-ChildItem -LiteralPath $OutputDirectory -Filter "*.cab" -File)
@@ -108,6 +112,7 @@ try {
             -d "AgentExecutable=$agent" `
             -d "TouchpadClientExecutable=$touchpadClient" `
             -d "ThirdPartyNotices=$thirdPartyNotices" `
+            -d "AppIcon=$appIcon" `
             -out $stagedMsi
         if ($LASTEXITCODE -ne 0) {
             throw "WiX packaging failed with exit code $LASTEXITCODE."
