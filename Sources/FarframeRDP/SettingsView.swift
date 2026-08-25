@@ -73,7 +73,7 @@ struct SettingsView: View {
     @State private var showingClearConfirmation = false
     @State private var clearResultMessage: String?
     @State private var isClearingLocalData = false
-    @State private var toolsInstallerPackage: ToolsInstallerPackage?
+    @State private var toolsInstallerPackages: [ToolsInstallerPackage] = []
 
     var body: some View {
         HStack(spacing: 0) {
@@ -118,7 +118,7 @@ struct SettingsView: View {
             Text(clearResultMessage ?? "")
         }
         .onAppear {
-            toolsInstallerPackage = ToolsInstallerPackage.locate()
+            toolsInstallerPackages = ToolsInstallerPackage.locateAll()
         }
     }
 
@@ -298,10 +298,10 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                if let toolsInstallerPackage {
+                if let toolsInstallerPackage = toolsInstallerPackages.first {
                     LabeledContent(
                         "Farframe Tools 安装包",
-                        value: toolsInstallerPackage.manifest.version
+                        value: "\(toolsInstallerPackage.manifest.version)（\(toolsInstallerPackages.map { $0.manifest.architecture.displayName }.joined(separator: "、"))）"
                     )
 
                     Text("连接远端 Windows 后，可从远程窗口的“工具”菜单将 MSI 复制到 Windows 剪贴板并完成安装。")
@@ -310,9 +310,9 @@ struct SettingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
 
                     Button("在“访达”中打开安装包目录") {
-                        NSWorkspace.shared.activateFileViewerSelecting([
-                            toolsInstallerPackage.installerURL,
-                        ])
+                        NSWorkspace.shared.open(
+                            toolsInstallerPackage.directoryURL.deletingLastPathComponent()
+                        )
                     }
                 } else {
                     Label(

@@ -16,7 +16,9 @@
 - **build-native-dependencies.sh**：按 `FARFRAME_ARCH=arm64|x86_64` 获取固定提交并构建单架构静态 FreeRDP/WinPR/OpenSSL/OpenH264。
 - **build-universal-native-dependencies.sh**：构建两套单架构依赖并合并为 Universal 2 静态库。
 - **validate-release-version.sh**：校验 `vX.Y.Z` 发布标签与 App Release `MARKETING_VERSION` 完全一致。
-- **package-release.sh**：生成 ad-hoc 签名、未公证的 Universal 2 DMG 和 SHA-256 文件。
+- **package-release.sh**：校验并嵌入 x64/ARM64 Farframe Tools 包，生成 ad-hoc 签名、未公证的
+  Universal 2 DMG 和 SHA-256 文件。
+- **verify-tools-package.sh**：校验 Tools 清单的架构、发布签名状态、能力列表和 MSI SHA-256。
 - **check-release-toolchain.sh**：阻止本地或 CI 使用未经真实 NLA 验收的 Xcode/SDK 生成发布包。
 - **check-release-runtime-dependencies.sh**：检查发布 App 不包含构建机原生依赖路径，并确认 Universal
   二进制内置 NLA/NTLM 所需的 MD4 与 RC4 实现。
@@ -36,9 +38,13 @@
 首个版本基数为 `0.1.0`，对应标签必须是 `v0.1.0`。本地打包命令：
 
 ~~~sh
+FARFRAME_TOOLS_X64_PACKAGE_DIR=/path/to/release/windows-x64 \
+FARFRAME_TOOLS_ARM64_PACKAGE_DIR=/path/to/release/windows-arm64 \
 /bin/sh scripts/package-release.sh v0.1.0
 ~~~
 
+两个目录必须来自 `build-installer.ps1 -Signature release-unsigned`，并分别包含 MSI、清单和
+SHA-256 文件；未设置时默认读取 `.release/FarframeTools/windows-x64` 与 `windows-arm64`。
 产物写入 `.release/`。当前流程没有 Developer ID 证书，因此只进行 ad-hoc 签名、关闭 Hardened
 Runtime 且不提交 Apple 公证；从网络下载后可能被 Gatekeeper 阻止，不能把该产物描述为 Developer
 ID 签名或已公证版本。当前设置来自本机 Release 二分验证：保留优化但关闭 Hardened Runtime 后，
@@ -53,8 +59,10 @@ OpenSSL 使用固定逻辑安装前缀构建为无动态 module、无 legacy pro
 包含原生依赖构建目录的二进制。
 
 推送格式为 `vX.Y.Z` 的标签会触发 GitHub Action。Action 在任何编译前读取 Xcode Release
-构建设置；标签去掉 `v` 后与 `MARKETING_VERSION` 不一致时立即失败。成功后创建或更新正式
-GitHub Release。
+构建设置；标签去掉 `v` 后与 `MARKETING_VERSION` 不一致时立即失败。Windows 矩阵先在 Windows
+runner 交叉构建 x64 与 ARM64 MSI，macOS Job 下载并嵌入两套包；成功后创建或更新正式 GitHub
+Release，并上传 DMG、两个 MSI 以及各自的 SHA-256 文件。MSI 当前没有 Authenticode 签名，清单
+中的 `release-unsigned` 只表示发布流水线来源和完整性策略。
 
 ## 真实连接配置
 

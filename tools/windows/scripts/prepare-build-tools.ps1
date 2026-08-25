@@ -17,6 +17,13 @@ if ($rustupVersion -notmatch '^rustup 1\.29\.0 ') {
 if ($LASTEXITCODE -ne 0) {
     throw "Rust 1.98.0 installation failed with exit code $LASTEXITCODE."
 }
+& $rustup target add `
+    x86_64-pc-windows-msvc `
+    aarch64-pc-windows-msvc `
+    --toolchain 1.98.0
+if ($LASTEXITCODE -ne 0) {
+    throw "Pinned Windows Rust targets could not be installed (exit code $LASTEXITCODE)."
+}
 
 $wixDirectory = Join-Path $repositoryRoot ".tools\wix-4.0.6"
 $wix = Join-Path $wixDirectory "wix.exe"
@@ -47,4 +54,4 @@ if ($LASTEXITCODE -ne 0 -or $installedExtensions -notcontains $uiExtensionListEn
     throw "Pinned WiX UI extension $uiExtension is unavailable after installation."
 }
 
-Write-Host "Rust 1.98.0, WiX $wixVersion and $uiExtension are ready."
+Write-Host "Rust 1.98.0 with x64/ARM64 targets, WiX $wixVersion and $uiExtension are ready."

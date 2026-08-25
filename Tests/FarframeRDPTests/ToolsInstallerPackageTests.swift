@@ -13,6 +13,7 @@ final class ToolsInstallerPackageTests: XCTestCase {
         )
 
         XCTAssertEqual(package.manifest.product, "farframe-tools")
+        XCTAssertEqual(package.manifest.architecture, .x64)
         XCTAssertEqual(
             package.manifest.capabilities,
             ["tools-dvc-control-plane", "touchpad-gesture-injection"]
@@ -27,6 +28,52 @@ final class ToolsInstallerPackageTests: XCTestCase {
         XCTAssertThrowsError(
             try ToolsInstallerPackage.load(
                 from: fixture.directory,
+                allowDevelopmentUnsigned: false
+            )
+        ) { error in
+            XCTAssertEqual(error as? ToolsInstallerPackageError, .invalidManifest)
+        }
+    }
+
+    func testLoadsReleaseUnsignedPackageInReleasePolicy() throws {
+        let fixture = try makePackageFixture(signature: "release-unsigned")
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+
+        let package = try ToolsInstallerPackage.load(
+            from: fixture.directory,
+            allowDevelopmentUnsigned: false
+        )
+
+        XCTAssertEqual(package.manifest.signature, "release-unsigned")
+    }
+
+    func testLoadsARM64Package() throws {
+        let fixture = try makePackageFixture(
+            architecture: .arm64,
+            signature: "release-unsigned"
+        )
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+
+        let package = try ToolsInstallerPackage.load(
+            from: fixture.directory,
+            expectedArchitecture: .arm64,
+            allowDevelopmentUnsigned: false
+        )
+
+        XCTAssertEqual(package.manifest.architecture, .arm64)
+    }
+
+    func testRejectsPackageFromUnexpectedArchitectureDirectory() throws {
+        let fixture = try makePackageFixture(
+            architecture: .arm64,
+            signature: "release-unsigned"
+        )
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+
+        XCTAssertThrowsError(
+            try ToolsInstallerPackage.load(
+                from: fixture.directory,
+                expectedArchitecture: .x64,
                 allowDevelopmentUnsigned: false
             )
         ) { error in
@@ -79,6 +126,7 @@ final class ToolsInstallerPackageTests: XCTestCase {
     private func makePackageFixture(
         installerName: String = "FarframeTools-test.msi",
         hashOverride: String? = nil,
+        architecture: ToolsInstallerArchitecture = .x64,
         signature: String = "development-unsigned"
     ) throws -> (directory: URL, installer: URL) {
         let directory = FileManager.default.temporaryDirectory
@@ -97,7 +145,7 @@ final class ToolsInstallerPackageTests: XCTestCase {
             "schemaVersion": 1,
             "product": "farframe-tools",
             "version": "0.1.0",
-            "architecture": "x64",
+            "architecture": architecture.rawValue,
             "installer": installerName,
             "sha256": hashOverride ?? hash,
             "signature": signature,

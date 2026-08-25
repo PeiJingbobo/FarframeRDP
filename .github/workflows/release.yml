@@ -1,6 +1,7 @@
 name: Package Universal Release
 
 on:
+  workflow_dispatch:
   push:
     tags:
       - "v*"
@@ -10,11 +11,51 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  windows-tools:
+    name: Build Windows Tools (${{ matrix.architecture }})
+    runs-on: windows-2025
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        architecture:
+          - x64
+          - arm64
+
+    steps:
+      - name: Check out release tag
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - name: Prepare pinned Windows build tools
+        shell: pwsh
+        run: ./tools/windows/scripts/prepare-build-tools.ps1
+
+      - name: Build ${{ matrix.architecture }} MSI
+        shell: pwsh
+        run: |
+          ./tools/windows/scripts/build-installer.ps1 `
+            -Architecture '${{ matrix.architecture }}' `
+            -Signature release-unsigned `
+            -OutputDirectory '.release/FarframeTools/windows-${{ matrix.architecture }}'
+
+      - name: Upload ${{ matrix.architecture }} package for the macOS job
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: FarframeTools-windows-${{ matrix.architecture }}
+          path: .release/FarframeTools/windows-${{ matrix.architecture }}/
+          if-no-files-found: error
+          retention-days: 7
+
   package:
-    name: Build Universal DMG
+    name: Build Universal DMG and publish release
+    needs: windows-tools
+    permissions:
+      contents: write
     # The app uses SDK 26 SwiftUI APIs and Swift 6 diagnostics. Keep the
     # release runner aligned with the minimum toolchain that compiles it.
     runs-on: macos-26
@@ -26,6 +67,18 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Download Windows Tools x64 package
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: FarframeTools-windows-x64
+          path: .release/FarframeTools/windows-x64
+
+      - name: Download Windows Tools ARM64 package
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: FarframeTools-windows-arm64
+          path: .release/FarframeTools/windows-arm64
+
       - name: Select pinned Xcode
         run: |
           . scripts/release-toolchain.sh
@@ -33,9 +86,18 @@ jobs:
           test -d "$developer_dir"
           echo "DEVELOPER_DIR=$developer_dir" >> "$GITHUB_ENV"
 
+      - name: Resolve candidate version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            release_tag="$GITHUB_REF_NAME"
+          else
+            version=$(awk -F ' = ' '/^[[:space:]]*MARKETING_VERSION = / { print $2; exit }' Configurations/Base.xcconfig)
+            test -n "$version"
+            release_tag="v$version"
+          fi
+          echo "FARFRAME_RELEASE_TAG=$release_tag" >> "$GITHUB_ENV"
+
       - name: Validate tag and app version
-        env:
-          FARFRAME_RELEASE_TAG: ${{ github.ref_name }}
         run: /bin/sh scripts/validate-release-version.sh "$FARFRAME_RELEASE_TAG"
 
       - name: Check required build tools
@@ -50,11 +112,25 @@ jobs:
 
       - name: Build and package Universal DMG
         env:
-          FARFRAME_RELEASE_TAG: ${{ github.ref_name }}
           FARFRAME_DERIVED_DATA_PATH: ${{ github.workspace }}/.derivedData-action-release
+          FARFRAME_TOOLS_X64_PACKAGE_DIR: ${{ github.workspace }}/.release/FarframeTools/windows-x64
+          FARFRAME_TOOLS_ARM64_PACKAGE_DIR: ${{ github.workspace }}/.release/FarframeTools/windows-arm64
         run: /bin/sh scripts/package-release.sh "$FARFRAME_RELEASE_TAG"
 
+      - name: Upload complete release candidate
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: FarframeRDP-release-candidate-${{ github.run_id }}
+          path: |
+            .release/*.dmg
+            .release/*.dmg.sha256
+            .release/FarframeTools/windows-x64/*
+            .release/FarframeTools/windows-arm64/*
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Create or update GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
@@ -62,11 +138,28 @@ jobs:
           version=${RELEASE_TAG#v}
           dmg=".release/FarframeRDP-${version}-universal.dmg"
           checksum="${dmg}.sha256"
+          x64_name=$(/usr/bin/plutil -extract installer raw -o - .release/FarframeTools/windows-x64/manifest.json)
+          arm64_name=$(/usr/bin/plutil -extract installer raw -o - .release/FarframeTools/windows-arm64/manifest.json)
+          x64_msi=".release/FarframeTools/windows-x64/$x64_name"
+          arm64_msi=".release/FarframeTools/windows-arm64/$arm64_name"
+          test -f "$x64_msi"
+          test -f "$arm64_msi"
+          x64_checksum="${x64_msi}.sha256"
+          arm64_checksum="${arm64_msi}.sha256"
+          test -f "$x64_checksum"
+          test -f "$arm64_checksum"
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" "$dmg" "$checksum" --clobber
-            gh release edit "$RELEASE_TAG" --draft=false
+            gh release upload "$RELEASE_TAG" \
+              "$dmg" "$checksum" \
+              "$x64_msi" "$x64_checksum" \
+              "$arm64_msi" "$arm64_checksum" \
+              --clobber
+            gh release edit "$RELEASE_TAG" --draft=false --prerelease=false
           else
-            gh release create "$RELEASE_TAG" "$dmg" "$checksum" \
+            gh release create "$RELEASE_TAG" \
+              "$dmg" "$checksum" \
+              "$x64_msi" "$x64_checksum" \
+              "$arm64_msi" "$arm64_checksum" \
               --draft=false \
               --generate-notes \
               --verify-tag \

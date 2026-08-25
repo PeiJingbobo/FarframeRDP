@@ -57,30 +57,35 @@ RDP session. `stop` asks the Agent to close the child cleanly before MSI removal
 
 Prerequisites:
 
-- Windows x64;
+- Windows x64 build host with the Visual Studio x64 and ARM64 C++ tools;
 - official Rustup 1.29.0;
 - .NET SDK available to install the repository-local WiX tool;
-- CMake 3.25+ and Visual Studio C++ x64 tools (the script also discovers the
+- CMake 3.25+ and Visual Studio C++ x64/ARM64 tools (the script also discovers the
   CMake bundled with Visual Studio).
 
 From `tools/windows` in PowerShell:
 
 ```powershell
 .\scripts\prepare-build-tools.ps1
-.\scripts\build-installer.ps1
+.\scripts\build-installer.ps1 -Architecture x64
+.\scripts\build-installer.ps1 -Architecture arm64
 ```
 
-The scripts pin Rust 1.98.0, WiX 4.0.6 and the WiX UI extension 4.0.6. Output
-is written under `dist/x64` and is ignored by Git. `manifest.json` binds the
-MSI name and SHA-256 and marks this first package `development-unsigned`; it
-must not enter a Release build.
+The scripts pin Rust 1.98.0, its x64 and ARM64 MSVC targets, WiX 4.0.6 and the
+WiX UI extension 4.0.6. Output is written under `dist/x64` or `dist/arm64` and
+is ignored by Git. `manifest.json` binds the architecture, MSI name and
+SHA-256. Development builds default to `development-unsigned` and must not
+enter a Release build. The release workflow explicitly emits
+`release-unsigned`; this means the package passed the release integrity gates,
+not that it has an Authenticode signature.
 
 The generated MSI installs both executables and `THIRD-PARTY-NOTICES.txt` for
 the current user under LocalAppData and does not require administrator
 elevation. Its payload cabinet is embedded, so the MSI is the only file that
 must be transferred to Windows; `manifest.json` is a Mac-side integrity record
-and is not required by Windows Installer. Production signing, ARM64 packaging
-and transactional updates remain later gates.
+and is not required by Windows Installer. The workflow cross-compiles and
+packages both x64 and ARM64 MSIs, but production Authenticode signing and
+transactional updates remain later gates.
 
 An interactive install first shows welcome and ready-to-install confirmation
 pages. It writes to the system only after the user selects Install, then shows

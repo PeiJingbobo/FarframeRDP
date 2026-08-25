@@ -1,9 +1,11 @@
 [CmdletBinding()]
 param(
-    [ValidateSet("x64")]
+    [ValidateSet("x64", "arm64")]
     [string] $Architecture = "x64",
     [ValidatePattern("^[0-9]+\.[0-9]+\.[0-9]+$")]
     [string] $Version = "0.1.4",
+    [ValidateSet("development-unsigned", "release-unsigned")]
+    [string] $Signature = "development-unsigned",
     [string] $OutputDirectory
 )
 
@@ -14,6 +16,20 @@ if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
     $OutputDirectory = Join-Path $workspace "dist\$Architecture"
 }
 $OutputDirectory = [System.IO.Path]::GetFullPath($OutputDirectory)
+
+$architectureSettings = @{
+    x64 = @{
+        RustTarget = "x86_64-pc-windows-msvc"
+        CMakeArchitecture = "x64"
+        WixArchitecture = "x64"
+    }
+    arm64 = @{
+        RustTarget = "aarch64-pc-windows-msvc"
+        CMakeArchitecture = "ARM64"
+        WixArchitecture = "arm64"
+    }
+}
+$settings = $architectureSettings[$Architecture]
 
 $cargo = Join-Path $env:USERPROFILE ".cargo\bin\cargo.exe"
 if (-not (Test-Path -LiteralPath $cargo -PathType Leaf)) {
@@ -53,9 +69,13 @@ try {
     & $cargo +1.98.0 test --workspace --locked
     if ($LASTEXITCODE -ne 0) { throw "Cargo tests failed with exit code $LASTEXITCODE." }
 
-    & $cargo +1.98.0 build -p farframe-tools-agent --release --locked --target x86_64-pc-windows-msvc
+    & $cargo +1.98.0 build `
+        -p farframe-tools-agent `
+        --release `
+        --locked `
+        --target $settings.RustTarget
     if ($LASTEXITCODE -ne 0) { throw "Cargo build failed with exit code $LASTEXITCODE." }
-    $agent = Join-Path $workspace "target\x86_64-pc-windows-msvc\release\farframe-tools-agent.exe"
+    $agent = Join-Path $workspace "target\$($settings.RustTarget)\release\farframe-tools-agent.exe"
     if (-not (Test-Path -LiteralPath $agent -PathType Leaf)) {
         throw "Expected Tools agent executable was not produced."
     }
@@ -75,8 +95,8 @@ try {
         throw "CMake is unavailable. Install CMake 3.25 or newer before packaging."
     }
     $clientSource = Join-Path $workspace "native\touchpad-client"
-    $clientBuild = Join-Path $workspace "target\native-touchpad-client-x64"
-    & $cmakeExecutable -S $clientSource -B $clientBuild -A x64
+    $clientBuild = Join-Path $workspace "target\native-touchpad-client-$Architecture"
+    & $cmakeExecutable -S $clientSource -B $clientBuild -A $settings.CMakeArchitecture
     if ($LASTEXITCODE -ne 0) { throw "Touchpad client CMake configure failed with exit code $LASTEXITCODE." }
     & $cmakeExecutable --build $clientBuild --config Release
     if ($LASTEXITCODE -ne 0) { throw "Touchpad client build failed with exit code $LASTEXITCODE." }
@@ -98,7 +118,7 @@ try {
     if ($existingCabinets.Count -ne 0) {
         throw "Output directory contains legacy external cabinets. Use an empty output directory or remove old build artifacts."
     }
-    $msi = Join-Path $OutputDirectory "FarframeTools-$Version-windows-x64.msi"
+    $msi = Join-Path $OutputDirectory "FarframeTools-$Version-windows-$Architecture.msi"
     $packagingStage = Join-Path $OutputDirectory ".wix-staging-$([guid]::NewGuid())"
     New-Item -ItemType Directory -Path $packagingStage | Out-Null
     try {
@@ -107,7 +127,7 @@ try {
             (Join-Path $workspace "installer\Product.wxs") `
             -ext $uiExtension `
             -culture zh-CN `
-            -arch x64 `
+            -arch $settings.WixArchitecture `
             -d "ToolsVersion=$Version" `
             -d "AgentExecutable=$agent" `
             -d "TouchpadClientExecutable=$touchpadClient" `
@@ -128,14 +148,16 @@ try {
     }
 
     $hash = (Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash.ToLowerInvariant()
+    $checksum = "$msi.sha256"
+    $checksumLine = "$hash  $([System.IO.Path]::GetFileName($msi))`n"
     $manifest = [ordered]@{
         schemaVersion = 1
         product = "farframe-tools"
         version = $Version
-        architecture = "x64"
+        architecture = $Architecture
         installer = [System.IO.Path]::GetFileName($msi)
         sha256 = $hash
-        signature = "development-unsigned"
+        signature = $Signature
         capabilities = @("tools-dvc-control-plane", "touchpad-gesture-injection")
     }
     $manifestJson = $manifest | ConvertTo-Json -Depth 4
@@ -145,7 +167,9 @@ try {
         $manifestJson,
         $utf8WithoutBom
     )
+    [System.IO.File]::WriteAllText($checksum, $checksumLine, $utf8WithoutBom)
     Write-Host "Built self-contained installer $msi"
+    Write-Host "Checksum $checksum"
 }
 finally {
     Pop-Location

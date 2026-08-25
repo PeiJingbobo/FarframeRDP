@@ -1,0 +1,67 @@
+# Windows Tools 双架构发布流水线人工验证
+
+## 范围
+
+验证标签触发的 GitHub Actions 能构建 Farframe Tools x64 与 ARM64 MSI，把两套经清单和 SHA-256
+校验的安装包嵌入 macOS App，并在同一 GitHub Release 中发布 DMG、两个 MSI 和三个校验文件。
+
+## 前置条件
+
+1. 使用无真实端点、账号、证书或签名身份的发布标签。
+2. 标签去掉 `v` 后与 `Configurations/Base.xcconfig` 的 `MARKETING_VERSION` 一致。
+3. GitHub hosted `windows-2025` 与 `macos-26` runner 可用。
+4. 准备一台 Windows 11 x64 和一台 Windows 11 ARM64 测试机；只使用一次性本地测试账号。
+5. 当前流水线没有 Authenticode、Developer ID 或公证凭据，所有验证必须保留“未签名/未公证”边界。
+
+## 操作与预期结果
+
+1. 推送测试发布标签并打开 `Package Universal Release` workflow。
+   - 预期：`Build Windows Tools (x64)` 与 `(arm64)` 并行运行，任一失败都会阻止 macOS Job。
+2. 检查两个 Windows Job 日志。
+   - 预期：Rust 1.98.0、x64/ARM64 MSVC targets、WiX 4.0.6 和 UI extension 4.0.6 被固定；
+     Cargo 测试通过；Rust Agent、C++ touchpad client 和单文件 MSI 均按矩阵架构生成。
+3. 检查 macOS Job 的 artifact 下载与打包日志。
+   - 预期：两个清单分别声明 `x64`、`arm64` 和 `release-unsigned`；能力列表、MSI 路径与
+     SHA-256 校验通过，然后才开始 Universal App 构建。
+4. 下载 GitHub Release 中的 DMG、两个 MSI 和三个 `.sha256` 文件。
+   - 预期：DMG、x64 MSI、ARM64 MSI 文件名互不冲突；对每个文件执行 SHA-256 校验均通过。
+5. 挂载 DMG，复制 App 到 `/Applications`，检查
+   `FarframeRDP.app/Contents/Resources/FarframeTools/`。
+   - 预期：存在 `windows-x64` 与 `windows-arm64`；每个目录包含 MSI、`manifest.json` 和校验文件；
+     App 严格签名校验通过，但签名仍如实为 ad-hoc，DMG 未公证。
+6. 启动安装后的 App，打开“设置 → 触控板与手势”。
+   - 预期：Tools 安装包显示同一 Tools 版本及 `x64、ARM64`；“在访达中打开”进入包含两套目录的
+     `FarframeTools` 目录。
+7. 建立启用了 Mac 到 Windows 文件剪贴板的测试 RDP 会话，选择“工具 → 安装 Tools 工具 →
+   复制到 Windows 剪贴板”，然后在 Windows 资源管理器中粘贴。
+   - 预期：一次粘贴得到 x64 与 ARM64 两个 MSI，Toast 提示选择匹配架构，远程窗口不中断。
+8. 在 Windows 11 x64 上安装 x64 MSI，在 Windows 11 ARM64 上安装 ARM64 MSI。
+   - 预期：安装、开始菜单/桌面快捷方式、托盘启动、Tools 通道连接、触控板启停及卸载均正常；
+     不把 x64 运行结果当作 ARM64 运行结果。
+
+## 证据记录
+
+- workflow URL、提交 SHA、标签、runner image 版本和各 Job 结论；
+- Release 资产列表及本地 SHA-256 校验结果；
+- App 内两套资源路径、清单架构/签名字段和 `codesign --verify --deep --strict` 结果；
+- x64 与 ARM64 分别安装、连接、触控板手势、重连和卸载的截图或脱敏日志。
+
+## 清理与恢复
+
+1. 从两台 Windows 测试机卸载 Farframe Tools，确认托盘进程、启动项、计划任务和快捷方式消失。
+2. 删除本地下载的 Release 资产和测试 App。
+3. 若使用临时测试标签/Release，按项目发布策略创建后续修复版本；不要移动或覆盖已公开标签。
+
+## 当前执行状态（2026-08-25）
+
+- macOS 全量 Xcode 测试：已通过，Core 14、App 133、Bridge 10，共 157/157；其中 Tools 清单
+  策略测试 8/8。
+- macOS Release 配置编译：已通过。
+- shell 语法、workflow YAML 解析、真实 x64 开发包校验及错误架构拒绝：已通过。
+- GitHub Windows x64/ARM64 Job、最终 DMG/Release 资产和两种 Windows 实机安装：未执行；必须在
+  推送标签后分别记录，当前不能据此宣称发布流水线或 ARM64 运行验收完成。
+
+## 已知限制
+
+- MSI 为 `release-unsigned`，没有 Authenticode 签名；DMG 为 ad-hoc 签名且未公证。
+- ARM64 由 x64 Windows hosted runner 交叉编译，编译成功不能替代 Windows ARM64 实机运行验收。

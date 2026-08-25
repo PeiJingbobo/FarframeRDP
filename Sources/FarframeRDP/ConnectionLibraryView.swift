@@ -312,7 +312,7 @@ struct ConnectionLibraryView: View {
     @State private var deletionRequest: ProfileDeletionRequest?
     @State private var pendingConnection: PendingConnection?
     @State private var notice: UserNotice?
-    @State private var toolsInstallerPackage: ToolsInstallerPackage?
+    @State private var toolsInstallerPackages: [ToolsInstallerPackage] = []
 
     init(libraryController: ProfileLibraryController = ProfileLibraryController()) {
         _libraryController = StateObject(wrappedValue: libraryController)
@@ -626,9 +626,9 @@ struct ConnectionLibraryView: View {
     }
 
     private func configureSession() {
-        let locatedToolsPackage = ToolsInstallerPackage.locate()
-        toolsInstallerPackage = locatedToolsPackage
-        remoteWindowManager.toolsInstallerPackageAvailable = locatedToolsPackage != nil
+        let locatedToolsPackages = ToolsInstallerPackage.locateAll()
+        toolsInstallerPackages = locatedToolsPackages
+        remoteWindowManager.toolsInstallerPackageAvailable = !locatedToolsPackages.isEmpty
         remoteWindowManager.toolsInstallerClipboardAvailable = false
         remoteWindowManager.toolsConnectionState = sessionCoordinator.toolsConnectionState
         remoteWindowManager.shortcutPolicies = shortcutSettings.policies
@@ -926,14 +926,19 @@ struct ConnectionLibraryView: View {
         }
     }
 
-    private func validatedToolsInstallerPackage() -> ToolsInstallerPackage? {
-        guard let toolsInstallerPackage else { return nil }
+    private func validatedToolsInstallerPackages() -> [ToolsInstallerPackage]? {
+        guard !toolsInstallerPackages.isEmpty else { return nil }
         do {
-            let package = try ToolsInstallerPackage.load(from: toolsInstallerPackage.directoryURL)
-            self.toolsInstallerPackage = package
-            return package
+            let packages = try toolsInstallerPackages.map { package in
+                try ToolsInstallerPackage.load(
+                    from: package.directoryURL,
+                    expectedArchitecture: package.manifest.architecture
+                )
+            }
+            toolsInstallerPackages = packages
+            return packages
         } catch {
-            self.toolsInstallerPackage = nil
+            toolsInstallerPackages = []
             remoteWindowManager.toolsInstallerPackageAvailable = false
             remoteWindowManager.showToast(
                 title: "Tools 安装包不可用",
@@ -953,8 +958,8 @@ struct ConnectionLibraryView: View {
             )
             return
         }
-        guard let package = validatedToolsInstallerPackage(),
-              clipboardController.copyLocalFiles([package.installerURL]) else {
+        guard let packages = validatedToolsInstallerPackages(),
+              clipboardController.copyLocalFiles(packages.map(\.installerURL)) else {
             remoteWindowManager.showToast(
                 title: "无法复制安装包",
                 message: "无法把 MSI 写入文件剪贴板，请检查安装包后重试。",
@@ -962,16 +967,24 @@ struct ConnectionLibraryView: View {
             )
             return
         }
+        let architectureNames = packages
+            .map { $0.manifest.architecture.displayName }
+            .joined(separator: "、")
+        let pasteInstruction = packages.count > 1
+            ? "请在 Windows 资源管理器中按 Ctrl+V，并选择与系统匹配的 \(architectureNames) MSI。"
+            : "请在 Windows 资源管理器中按 Ctrl+V 安装 \(architectureNames) MSI。"
         remoteWindowManager.showToast(
             title: "安装包已复制",
-            message: "请在 Windows 资源管理器的目标文件夹中按 Ctrl+V。此操作会替换 Mac 当前剪贴板内容。",
+            message: "\(pasteInstruction)此操作会替换 Mac 当前剪贴板内容。",
             symbolName: "checkmark.circle.fill"
         )
     }
 
     private func openToolsInstallerDirectory() {
-        guard let package = validatedToolsInstallerPackage() else { return }
-        NSWorkspace.shared.activateFileViewerSelecting([package.installerURL])
+        guard let packages = validatedToolsInstallerPackages(), let package = packages.first else {
+            return
+        }
+        NSWorkspace.shared.open(package.directoryURL.deletingLastPathComponent())
     }
 
     private func finalizeSuccessfulConnection() {

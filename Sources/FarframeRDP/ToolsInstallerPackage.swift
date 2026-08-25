@@ -1,11 +1,31 @@
 import CryptoKit
 import Foundation
 
+enum ToolsInstallerArchitecture: String, CaseIterable, Decodable, Equatable {
+    case x64
+    case arm64
+
+    var bundleDirectoryName: String {
+        "windows-\(rawValue)"
+    }
+
+    var developmentDirectoryName: String {
+        rawValue
+    }
+
+    var displayName: String {
+        switch self {
+        case .x64: "x64"
+        case .arm64: "ARM64"
+        }
+    }
+}
+
 struct ToolsInstallerManifest: Decodable, Equatable {
     let schemaVersion: Int
     let product: String
     let version: String
-    let architecture: String
+    let architecture: ToolsInstallerArchitecture
     let installer: String
     let sha256: String
     let signature: String
@@ -25,12 +45,25 @@ struct ToolsInstallerPackage: Equatable {
     let manifest: ToolsInstallerManifest
 
     static func locate(fileManager: FileManager = .default) -> ToolsInstallerPackage? {
+        locateAll(fileManager: fileManager).first
+    }
+
+    static func locateAll(fileManager: FileManager = .default) -> [ToolsInstallerPackage] {
+        ToolsInstallerArchitecture.allCases.compactMap { architecture in
+            locate(architecture: architecture, fileManager: fileManager)
+        }
+    }
+
+    private static func locate(
+        architecture: ToolsInstallerArchitecture,
+        fileManager: FileManager
+    ) -> ToolsInstallerPackage? {
         var candidates: [URL] = []
         if let resources = Bundle.main.resourceURL {
             candidates.append(
                 resources
                     .appendingPathComponent("FarframeTools", isDirectory: true)
-                    .appendingPathComponent("windows-x64", isDirectory: true)
+                    .appendingPathComponent(architecture.bundleDirectoryName, isDirectory: true)
             )
         }
 #if DEBUG
@@ -42,18 +75,31 @@ struct ToolsInstallerPackage: Equatable {
         }
         candidates.append(
             URL(fileURLWithPath: fileManager.currentDirectoryPath, isDirectory: true)
-                .appendingPathComponent("tools/windows/dist/x64", isDirectory: true)
+                .appendingPathComponent(
+                    "tools/windows/dist/\(architecture.developmentDirectoryName)",
+                    isDirectory: true
+                )
         )
         candidates.append(
             URL(fileURLWithPath: fileManager.currentDirectoryPath, isDirectory: true)
-                .appendingPathComponent(".release/FarframeTools/windows-x64", isDirectory: true)
+                .appendingPathComponent(
+                    ".release/FarframeTools/\(architecture.bundleDirectoryName)",
+                    isDirectory: true
+                )
         )
 #endif
-        return candidates.lazy.compactMap { try? load(from: $0, fileManager: fileManager) }.first
+        return candidates.lazy.compactMap {
+            try? load(
+                from: $0,
+                expectedArchitecture: architecture,
+                fileManager: fileManager
+            )
+        }.first
     }
 
     static func load(
         from directoryURL: URL,
+        expectedArchitecture: ToolsInstallerArchitecture? = nil,
         fileManager: FileManager = .default,
         allowDevelopmentUnsigned: Bool = _isDebugAssertConfiguration()
     ) throws -> ToolsInstallerPackage {
@@ -72,14 +118,14 @@ struct ToolsInstallerPackage: Equatable {
         let manifest = try JSONDecoder().decode(ToolsInstallerManifest.self, from: manifestData)
         guard manifest.schemaVersion == 1,
               manifest.product == productIdentifier,
-              manifest.architecture == "x64",
+              expectedArchitecture == nil || manifest.architecture == expectedArchitecture,
               manifest.capabilities == requiredCapabilities,
               isSimpleFileName(manifest.installer),
               manifest.installer.lowercased().hasSuffix(".msi"),
               manifest.sha256.count == 64,
               manifest.sha256.allSatisfy(\.isHexDigit),
-              allowDevelopmentUnsigned,
-              manifest.signature == "development-unsigned" else {
+              manifest.signature == "release-unsigned" ||
+                (allowDevelopmentUnsigned && manifest.signature == "development-unsigned") else {
             throw ToolsInstallerPackageError.invalidManifest
         }
 
