@@ -668,17 +668,7 @@ final class FarframeRDPTests: XCTestCase {
         manager.toolsConnectionState = .channelOpen
         XCTAssertEqual(manager.toolsConnectionStatusTitle, "Tools 状态：正在协商")
         manager.toolsConnectionState = .ready(capabilities: 0)
-        XCTAssertEqual(
-            manager.toolsConnectionStatusTitle,
-            "Tools 状态：已连接（Precision Touchpad 尚未就绪）"
-        )
-        manager.toolsConnectionState = .ready(
-            capabilities: ToolsConnectionState.windowsPrecisionTouchpadCapability
-        )
-        XCTAssertEqual(
-            manager.toolsConnectionStatusTitle,
-            "Tools 状态：Precision Touchpad 已就绪"
-        )
+        XCTAssertEqual(manager.toolsConnectionStatusTitle, "Tools 状态：已连接")
         manager.copyToolsInstallerToWindows()
         manager.openToolsInstallerDirectory()
         XCTAssertTrue(copied)

@@ -15,7 +15,7 @@ struct ToolsInstallerManifest: Decodable, Equatable {
 struct ToolsInstallerPackage: Equatable {
     static let maximumInstallerBytes = 256 * 1024 * 1024
     static let productIdentifier = "farframe-tools"
-    static let requiredCapability = "windows-precision-touchpad"
+    static let requiredCapability = "tools-dvc-control-plane"
 
     let directoryURL: URL
     let installerURL: URL

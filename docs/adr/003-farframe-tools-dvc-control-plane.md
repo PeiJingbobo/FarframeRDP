@@ -1,65 +1,69 @@
-# ADR 003: Farframe Tools DVC control plane
+# ADR 003: Farframe Tools v1 packaging and control plane
 
 - Status: accepted for integration testing
-- Date: 2026-08-24
+- Date: 2026-08-25
 
 ## Context
 
-Farframe Tools needs a session-scoped path between the interactive Windows
-user and the matching macOS RDP session before Precision Touchpad reports can
-be transported. Drive redirection was rejected for installer delivery and is
-not an appropriate real-time input transport. The earlier RDPEI and gesture
-mapping routes are deprecated, while the prior Precision Touchpad experiment
-did not pass lifecycle validation.
+The accepted remote-trackpad baseline is `codex/remote-trackpad-redesign-v2`.
+It keeps normal scrolling on standard RDP wheel events and sends only AppKit-
+recognized pinch/rotation through optional RDPEI. Farframe Tools v1 must package
+Windows-side utilities without replacing, bypassing or reclassifying that
+input path.
+
+The first Tools package needs a safe delivery UI and a session-scoped way to
+prove that its user-mode Agent belongs to the matching RDP session. It does not
+need a Precision Touchpad injector, synthetic pointer probe or kernel driver.
 
 ## Decision
 
-Use a bounded custom dynamic virtual channel named `Farframe` as the Tools
-control plane.
+Build Tools v1 as a per-user, agent-only Windows MSI and a bounded custom
+dynamic virtual channel named `Farframe`.
 
-- The Windows user-mode Agent creates the channel with
-  `WTSVirtualChannelOpenEx` in the current interactive session.
-- The macOS FreeRDP client registers a generic DVC listener through one
-  combined add-in provider, preserving all existing static add-ins.
-- Both sides exchange a fixed little-endian `FFTL` header and a versioned HELLO
-  / HELLO_ACK handshake. Messages are limited to 256 bytes.
-- Unknown flags, capabilities, reserved fields, message types, versions and
-  malformed lengths are rejected.
+- The Windows Agent creates the channel with `WTSVirtualChannelOpenEx` in the
+  current interactive session.
+- The macOS FreeRDP client registers a generic DVC listener through the existing
+  combined add-in provider and preserves the RDPEI add-in.
+- Both sides exchange a fixed little-endian `FFTL` header and versioned HELLO /
+  HELLO_ACK handshake. Messages are limited to 256 bytes.
+- Tools v1 advertises and accepts zero optional capabilities. Unknown flags,
+  nonzero capabilities, reserved fields, message types, versions and malformed
+  lengths are rejected.
 - Channel pointers are session-owned and invalidated only by the matching close
-  callback. Swift receives value-only lifecycle events on the current session.
-- The current implementation advertises and accepts zero PTP capabilities.
-  A connected control plane is not proof that Precision Touchpad input exists.
+  callback. Swift receives value-only lifecycle events for the current session.
+- The remote toolbar exposes installer copy-to-Windows-clipboard and Finder
+  reveal actions. It does not use drive redirection or require an RDP reconnect.
 
-The first integration gate uses a manually launched Agent. Automatic startup
-will be designed only after open, close, disconnect and reconnect behavior has
-passed on a real Windows desktop session.
+The Agent remains manually launched for this gate. Automatic startup is a later
+slice after open, close, disconnect and reconnect behavior is reconfirmed from
+the corrected trackpad baseline.
 
 ## Consequences
 
-The Tools menu can distinguish unavailable, negotiating, connected without PTP,
-and a future PTP-ready state. A future data plane can extend the protocol
-without changing installer transport or FreeRDP add-in ownership.
+The accepted trackpad implementation remains the only input route. Tools v1 is
+an installer and control-plane foundation; a connected Tools state is not an
+additional touch capability and does not affect RDPEI readiness.
 
-The DVC is protected by the RDP session but is still treated as untrusted input.
-No endpoint, credential, clipboard contents or user data enters this protocol
-or its logs.
+The DVC is protected by the RDP session but is still untrusted input. No
+endpoint, credential, clipboard contents or user data enters its messages or
+logs. Installer transfer uses the existing bounded file-clipboard path.
 
 ## Rejected alternatives
 
+- Starting Tools work from `main`: drops the accepted trackpad implementation.
+- Synthetic Precision Touchpad probe or virtual HID driver: unrelated to Tools
+  v1 and explicitly excluded from this branch.
 - RDP drive redirection: failed interoperability testing and requires session
   reconnection.
-- RDPEI or macOS gesture mapping: explicitly deprecated for this product route.
-- Advertising PTP during the bootstrap phase: would create a false capability
-  claim before report transport and lifecycle cleanup are implemented.
 - A process-global active channel pointer: unsafe across reconnects and stale
   callbacks.
 
 ## Verification gate
 
-The control plane advances only after automated protocol/parser tests and a
-real Windows session confirm: handshake, exact menu state, clean channel close,
-Agent retry, and a second handshake after reconnect. PTP report transport is a
-separate later gate.
+Advance only after automated parser, bridge, trackpad regression and installer
+tests pass, followed by real Windows validation of MSI install/uninstall, Agent
+handshake, clean close and reconnect. Existing scrolling and RDPEI pinch must be
+manually regression-tested from the same candidate.
 
 ## References
 

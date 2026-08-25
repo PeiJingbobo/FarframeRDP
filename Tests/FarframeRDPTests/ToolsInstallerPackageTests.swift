@@ -13,7 +13,7 @@ final class ToolsInstallerPackageTests: XCTestCase {
         )
 
         XCTAssertEqual(package.manifest.product, "farframe-tools")
-        XCTAssertEqual(package.manifest.capabilities, ["windows-precision-touchpad"])
+        XCTAssertEqual(package.manifest.capabilities, ["tools-dvc-control-plane"])
         XCTAssertEqual(package.installerURL.lastPathComponent, "FarframeTools-test.msi")
     }
 
@@ -98,7 +98,7 @@ final class ToolsInstallerPackageTests: XCTestCase {
             "installer": installerName,
             "sha256": hashOverride ?? hash,
             "signature": signature,
-            "capabilities": ["windows-precision-touchpad"],
+            "capabilities": ["tools-dvc-control-plane"],
         ]
         let manifestData = try JSONSerialization.data(
             withJSONObject: manifest,

@@ -1245,10 +1245,8 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
             String(localized: "Tools 状态：未连接")
         case .channelOpen:
             String(localized: "Tools 状态：正在协商")
-        case .ready where state.precisionTouchpadIsReady:
-            String(localized: "Tools 状态：Precision Touchpad 已就绪")
         case .ready:
-            String(localized: "Tools 状态：已连接（Precision Touchpad 尚未就绪）")
+            String(localized: "Tools 状态：已连接")
         }
     }
 

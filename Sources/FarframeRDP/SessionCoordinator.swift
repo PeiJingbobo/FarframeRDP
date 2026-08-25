@@ -96,13 +96,6 @@ enum ToolsConnectionState: Equatable, Sendable {
     case unavailable
     case channelOpen
     case ready(capabilities: UInt32)
-
-    static let windowsPrecisionTouchpadCapability: UInt32 = 1 << 0
-
-    var precisionTouchpadIsReady: Bool {
-        guard case let .ready(capabilities) = self else { return false }
-        return capabilities & Self.windowsPrecisionTouchpadCapability != 0
-    }
 }
 
 private enum ConnectionWorkerEvent: Sendable {

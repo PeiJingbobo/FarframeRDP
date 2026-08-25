@@ -216,7 +216,7 @@ static void ValidateToolsProtocol(void)
     assert(!FFRToolsDecodeHello(hostileHello, sizeof(hostileHello), &hello));
     memcpy(hostileHello, helloBytes, sizeof(hostileHello));
     hostileHello[28] = 6U;
-    hostileHello[24] = FFR_TOOLS_CAPABILITY_WINDOWS_PRECISION_TOUCHPAD;
+    hostileHello[24] = 1U;
     assert(!FFRToolsDecodeHello(hostileHello, sizeof(hostileHello), &hello));
 
     uint8_t ack[FFR_TOOLS_HEADER_BYTES + FFR_TOOLS_ACK_PAYLOAD_BYTES] = {0};
@@ -224,8 +224,7 @@ static void ValidateToolsProtocol(void)
     assert(memcmp(ack, "FFTL", 4U) == 0);
     assert(ack[4] == 1U && ack[8] == FFR_TOOLS_MESSAGE_HELLO_ACK);
     assert(ack[12] == FFR_TOOLS_ACK_PAYLOAD_BYTES);
-    assert(FFRToolsEncodeHelloAck(
-               ack, FFR_TOOLS_CAPABILITY_WINDOWS_PRECISION_TOUCHPAD << 1U) == 0U);
+    assert(FFRToolsEncodeHelloAck(ack, 1U) == 0U);
 
     assert(FFRLoadChannelAddinEntry(
                FFR_TOOLS_CHANNEL_NAME, NULL, NULL,

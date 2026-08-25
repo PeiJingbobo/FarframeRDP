@@ -1,14 +1,9 @@
 # Farframe Tools for Windows
 
-This workspace is the PTP-only Farframe Tools product path. RDPEI and semantic
-gesture mapping are not implemented here.
-
-The current slice provides a per-user bootstrap installer, a user-session Tools
-Agent, an honest capability status and a diagnostic PTP API probe. The Agent
-implements only the bounded `Farframe` dynamic virtual channel handshake. The
-probe performs API discovery and create/destroy only; it never injects input.
-The bootstrap reports `ptp-route-unverified` until application and lifecycle
-gates pass.
+This workspace provides the first Windows-side Farframe Tools package. It
+installs one per-user Tools Agent that implements the bounded `Farframe`
+dynamic virtual channel handshake. The Agent is a control-plane component; it
+does not install a driver or provide input injection.
 
 After installing, the first integration gate launches the Agent manually from
 the interactive RDP user's terminal:
@@ -25,7 +20,7 @@ deferred until disconnect and reconnect behavior passes real-session testing.
 
 Prerequisites:
 
-- Windows 11 x64 with a supported Visual Studio C++ toolchain;
+- Windows x64;
 - official Rustup 1.29.0;
 - .NET SDK available to install the repository-local WiX tool.
 
@@ -45,18 +40,8 @@ The generated MSI installs for the current user under LocalAppData and does
 not require administrator elevation. Its payload cabinet is embedded, so the
 MSI is the only file that must be transferred to Windows; `manifest.json` is a
 Mac-side integrity record and is not required by Windows Installer. Production
-signing, ARM64 packaging, transactional updates, automatic Agent startup and
-the PTP realtime input path remain later gates.
-
-After installation, the diagnostic probe can be run without injecting input:
-
-```powershell
-& "$env:LOCALAPPDATA\Farframe\Tools\farframe-tools-ptp.exe" status
-& "$env:LOCALAPPDATA\Farframe\Tools\farframe-tools-ptp.exe" lifecycle --iterations 1000 --yes
-```
-
-Both commands continue to report the end-to-end route as unassessed. A
-successful probe must not be interpreted as Precision Touchpad readiness.
+signing, ARM64 packaging, transactional updates and automatic Agent startup
+remain later gates.
 
 An interactive install first shows welcome and ready-to-install confirmation
 pages. It writes to the system only after the user selects Install, then shows

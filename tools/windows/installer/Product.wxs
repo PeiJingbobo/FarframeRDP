@@ -6,7 +6,7 @@
     UpgradeCode="A85A944A-3008-4934-B356-64960E696084"
     Scope="perUser"
     InstallerVersion="500">
-    <SummaryInformation Description="Farframe Tools for Windows Precision Touchpad integration" />
+    <SummaryInformation Description="Farframe Tools for the Farframe RDP dynamic channel" />
     <MajorUpgrade
       AllowSameVersionUpgrades="yes"
       DowngradeErrorMessage="A newer Farframe Tools version is already installed." />
@@ -58,13 +58,6 @@
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="FarframeRootDirectory" Name="Farframe">
         <Directory Id="InstallDirectory" Name="Tools">
-          <Component Id="BootstrapComponent" Guid="*">
-            <File
-              Id="BootstrapExecutable"
-              Source="$(BootstrapExecutable)"
-              Name="farframe-tools-bootstrap.exe"
-              KeyPath="yes" />
-          </Component>
           <Component Id="AgentComponent" Guid="*">
             <File
               Id="AgentExecutable"
@@ -72,21 +65,12 @@
               Name="farframe-tools-agent.exe"
               KeyPath="yes" />
           </Component>
-          <Component Id="PtpProbeComponent" Guid="*">
-            <File
-              Id="PtpProbeExecutable"
-              Source="$(PtpProbeExecutable)"
-              Name="farframe-tools-ptp.exe"
-              KeyPath="yes" />
-          </Component>
         </Directory>
       </Directory>
     </StandardDirectory>
 
     <Feature Id="Complete" Title="Farframe Tools" Level="1">
-      <ComponentRef Id="BootstrapComponent" />
       <ComponentRef Id="AgentComponent" />
-      <ComponentRef Id="PtpProbeComponent" />
     </Feature>
   </Package>
 </Wix>

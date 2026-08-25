@@ -1,3 +1,4 @@
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 mod protocol;
 
 use std::env;
@@ -14,7 +15,8 @@ use std::time::Duration;
 use protocol::CHANNEL_NAME;
 #[cfg(target_os = "windows")]
 use protocol::{
-    CHANNEL_PDU_BYTES, MAX_MESSAGE_BYTES, decode_channel_chunk, decode_hello_ack, encode_hello,
+    CHANNEL_PDU_BYTES, MAX_CONTACTS, MAX_MESSAGE_BYTES, SUPPORTED_CAPABILITIES,
+    decode_channel_chunk, decode_hello_ack, encode_hello,
 };
 
 const PRODUCT_NAME: &str = "Farframe Tools Agent";
@@ -78,14 +80,8 @@ impl Channel {
     fn write(&self, bytes: &[u8]) -> Result<(), u32> {
         let length = u32::try_from(bytes.len()).map_err(|_| 87_u32)?;
         let mut written = 0_u32;
-        let succeeded = unsafe {
-            WTSVirtualChannelWrite(
-                self.0,
-                bytes.as_ptr().cast(),
-                length,
-                &mut written,
-            )
-        };
+        let succeeded =
+            unsafe { WTSVirtualChannelWrite(self.0, bytes.as_ptr().cast(), length, &mut written) };
         if succeeded == 0 {
             return Err(unsafe { GetLastError() });
         }
@@ -180,16 +176,25 @@ impl Drop for Channel {
 fn parsed_version() -> (u16, u16, u16) {
     let mut parts = env!("CARGO_PKG_VERSION").split('.');
     (
-        parts.next().and_then(|value| value.parse().ok()).unwrap_or(0),
-        parts.next().and_then(|value| value.parse().ok()).unwrap_or(0),
-        parts.next().and_then(|value| value.parse().ok()).unwrap_or(0),
+        parts
+            .next()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0),
+        parts
+            .next()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0),
+        parts
+            .next()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0),
     )
 }
 
 #[cfg(target_os = "windows")]
 fn serve_once() -> Result<(), String> {
     let channel = Channel::open().map_err(|error| format!("open-error-{error}"))?;
-    let hello = encode_hello(parsed_version(), 0, 0);
+    let hello = encode_hello(parsed_version(), SUPPORTED_CAPABILITIES, MAX_CONTACTS);
     channel
         .write(&hello)
         .map_err(|error| format!("hello-write-error-{error}"))?;
@@ -237,7 +242,7 @@ fn main() -> ExitCode {
         }
         Some("status") => {
             println!(
-                "product={PRODUCT_NAME}\nversion={}\nchannel={}\nptp=unavailable",
+                "product={PRODUCT_NAME}\nversion={}\nchannel={}",
                 env!("CARGO_PKG_VERSION"),
                 CHANNEL_NAME
             );

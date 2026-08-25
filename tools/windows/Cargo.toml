@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/tools-agent", "crates/tools-bootstrap"]
+members = ["crates/tools-agent"]
 resolver = "3"
 
 [workspace.package]

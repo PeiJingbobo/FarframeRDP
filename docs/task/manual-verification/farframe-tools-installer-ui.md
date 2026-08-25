@@ -1,119 +1,91 @@
-# Farframe Tools installer and toolbar verification
+# Farframe Tools v1 installer and toolbar verification
 
 ## Scope
 
-Verify the Tools bootstrap/Agent package and the remote-window Tools menu's
-clipboard and Finder actions. This handbook does not claim that Precision
-Touchpad input is implemented; DVC lifecycle verification has its own handbook.
+Verify the agent-only Windows package and the remote-window Tools menu's
+clipboard and Finder actions. Confirm that packaging changes do not regress the
+accepted standard-wheel/RDPEI trackpad implementation.
 
 ## Current execution status
 
-- Automated verification: passed on 2026-08-24 (138 Xcode tests plus the
-  native bridge sanitizer harness)
-- Windows installation verification: passed on 2026-08-24 using a disposable
-  per-user installation; the rebuilt MSI install and uninstall both returned
-  zero, and the installed bootstrap reported version 0.1.0 with PTP unavailable
-- Self-contained MSI verification: passed on 2026-08-24. WiX decompilation
-  reported `EmbedCab="yes"`; the MSI was copied by itself into a Windows user
-  Downloads directory and installed with exit code zero without `cab1.cab`.
-- Interactive completion-page verification: passed on 2026-08-24; the operator
-  confirmed the installer remains usable after adding the explicit localized
-  completion page.
-- Interactive pre-install confirmation verification: passed on 2026-08-24; the
-  operator confirmed the installer is usable after adding the localized
-  welcome and ready-to-install confirmation flow.
-- Installer UI database verification: passed on 2026-08-24. WiX decompilation
-  contains localized welcome and ready-to-install confirmation pages,
-  prepare/progress dialogs, a success-bound exit dialog and the explicit
-  completion message. Silent installation remains compatible and returned
-  zero after the confirmation pages were added.
-- Same-version development upgrade verification: passed on 2026-08-24. Two
-  separately built 0.1.0 packages installed with exit code zero; the second
-  ProductCode replaced the first and only one installed-app entry remained.
-- Real toolbar verification: the removed three-action menu and reconnect prompt
-  were exercised on 2026-08-24. The replacement two-action menu still requires
-  manual verification.
-- File clipboard verification: pending.
+- The prior MSI UI, embedded-cabinet and same-version development-upgrade flow
+  passed on 2026-08-24.
+- Corrected agent-only package based on `codex/remote-trackpad-redesign-v2`:
+  14 accepted trackpad tests and 7 Tools integration tests passed on
+  2026-08-25. The Rust workspace passed formatting, native and Windows-target
+  checks, and 4 unit tests. Windows MSI build and manual validation remain
+  pending.
+- Synthetic PTP probe, bootstrap and virtual HID driver are absent by design.
 
 ## Prerequisites
 
-- An unlocked supported macOS test machine running the development build.
-- A disposable Windows 11 x64 test account reachable through a test RDP
-  profile. Do not record its endpoint, username or credentials here.
-- No production data is stored in the Farframe Tools test installation folder.
+1. An unlocked supported Mac running the candidate from this worktree.
+2. A disposable Windows 11 x64 RDP test account.
+3. File clipboard enabled from Mac to Windows.
+4. No production data, endpoint, username or credential in evidence.
 
 ## Safe test data
 
-Use only the generated Farframe Tools development MSI and its manifest. Do not
-place credentials or unrelated files in the transfer destination.
+Use only the generated development MSI and manifest. Do not place unrelated
+files, credentials or personal content in the transfer destination.
 
 ## Actions and expected results
 
-1. Build the Windows package with the repository packaging script.
-   - The Rust tests pass.
-   - Build into an empty output directory. The output contains one MSI and
-     `manifest.json`; no external `.cab` is present.
-   - The manifest identifies `development-unsigned` and the bounded Tools DVC
-     control plane; it does not claim that PTP input is ready.
-2. Launch Farframe directly from Xcode without a staged package.
+1. Build the Windows package from a clean checkout.
+   - Rust tests pass.
+   - Output contains one MSI and `manifest.json`, with no external `.cab`.
+   - The MSI contains only `farframe-tools-agent.exe`.
+2. Build and run Farframe from Xcode.
+   - Existing trackpad settings and behavior remain present.
    - The remote toolbar contains a Tools menu.
-   - Installation is visibly unavailable and no installer drive is announced.
-3. Stage the generated package and relaunch.
-   - “安装 Tools 工具” exposes only clipboard copy and Finder actions.
-   - No file-redirection, mounting or reconnect action is present.
-4. Connect with clipboard files enabled in the Mac-to-Windows direction, choose
-   “复制到 Windows 剪贴板”, open a disposable Windows folder and paste.
-   - The MSI is transferred without reconnecting the RDP session.
-   - No manifest, unrelated local file or clipboard content is exposed.
-5. Choose “在‘访达’中打开安装包目录”.
-   - Finder selects the validated MSI without modifying the RDP session.
-6. Run the MSI as the interactive Windows user.
-   - A welcome page appears before any installation begins.
-   - Selecting “取消” and confirming cancellation leaves the installed-app
-     state and installation directory unchanged.
-   - Launching the MSI again and selecting “下一步” opens a ready-to-install
-     page; files are written only after explicitly selecting “安装”.
-   - A localized preparation/progress window remains visible while installing.
-   - Installation completes without an elevation prompt.
-   - A completion page states that Farframe Tools was installed and remains
-     open until “完成” is selected; the installer does not silently disappear.
-   - `farframe-tools-bootstrap.exe --version` reports the packaged version.
-   - `farframe-tools-bootstrap.exe status` reports PTP unavailable and
-     `ptp-route-unverified`.
-   - `farframe-tools-agent.exe --version` reports the packaged version.
-   - `farframe-tools-ptp.exe status` reports an API/create/destroy-only probe,
-     `route=unverified` and `injection_performed=false`.
-7. Rebuild and interactively install the same development version once more.
-   - The install completes through the same progress/completion UI.
-   - Windows installed-app management contains only one Farframe Tools entry;
-     the same-version development rebuild replaces the preceding package.
-8. Uninstall Farframe Tools using Windows installed-app management.
-   - The per-user installation files are removed.
-   - No process, synthetic device or active touch contact remains.
+3. Without a staged MSI, inspect the menu.
+   - Installer actions are visibly unavailable.
+4. Stage the generated MSI and relaunch.
+   - “安装 Tools 工具” contains only clipboard-copy and Finder actions.
+   - No drive mapping, reconnect, PTP or driver action appears.
+5. Choose “复制到 Windows 剪贴板” and paste into a disposable Windows
+   directory.
+   - The single MSI transfers without reconnecting the session.
+6. Choose “在‘访达’中打开安装包目录”.
+   - Finder selects the validated MSI without changing the RDP session.
+7. Run the MSI interactively.
+   - Welcome and ready-to-install pages require explicit confirmation.
+   - Cancel before Install writes no files.
+   - Installation shows progress and a completion page that waits for Finish.
+   - Installation needs no administrator elevation and installs the Agent under
+     the current user's LocalAppData.
+8. Run `farframe-tools-agent.exe --version` and `status`.
+   - Both report the packaged version and generic `Farframe` channel identity;
+     neither claims a PTP or driver capability.
+9. Reinstall the same development version.
+   - One installed-app entry remains; the newer build replaces the prior one.
+10. Uninstall Farframe Tools.
+    - Per-user files and installed-app entry are removed.
+11. Reconnect with the same Farframe candidate and repeat scrolling plus one
+    pinch-in/pinch-out pair.
+    - Behavior matches the accepted trackpad baseline.
 
 ## Evidence to record
 
-- Package build command and SHA-256 (not the package contents).
+- Package command and SHA-256, not package contents.
 - Xcode scheme/configuration and automated test summaries.
-- Pass/fail for each numbered action.
-- Windows product/build family and architecture, without host or account data.
+- Pass/fail/not-run for each action.
+- Windows product/build family and architecture without identity.
 
 ## Cleanup and recovery
 
-- Disconnect the RDP session before deleting the local staged package.
-- If MSI uninstall fails, record the installer error code before changing the
-  test machine. Do not manually delete Windows Installer registry state.
+1. Stop the Agent before uninstalling.
+2. Uninstall through Windows installed-app management.
+3. Disconnect before deleting the locally staged package.
+4. If uninstall fails, record the installer error before modifying the target;
+   do not manually delete Windows Installer registry state.
 
 ## Known limitations
 
-- This slice targets Windows x64 only.
-- The development MSI is unsigned and must not be distributed as a release.
-- Dedicated installer-drive redirection was removed after interoperability
-  testing failed; this installer workflow supports file clipboard and Finder
-  reveal only. The profile's independent user-selected folder redirection is
-  outside this workflow and remains available.
-- Release builds deliberately keep the installer entry unavailable until the
-  MSI is signed and Farframe performs real Authenticode trust verification;
-  a manifest signature label alone is not accepted.
-- PTP input is outside this verification. The Tools DVC handshake is covered by
-  `farframe-tools-dvc-handshake.md` and currently requires manual Agent launch.
+- Tools v1 is Windows x64 and development-unsigned.
+- Release builds keep installer actions unavailable until real Authenticode
+  trust verification is implemented.
+- Dedicated installer-drive redirection remains removed; delivery uses file
+  clipboard or Finder reveal only.
+- Agent automatic startup, signing and transactional update/rollback remain
+  later work.

@@ -85,10 +85,8 @@ bool FFRToolsDecodeHello(const uint8_t *bytes,
     hello->agentVersionPatch = FFRReadUInt16LE(payload + 4U);
     hello->capabilities = FFRReadUInt32LE(payload + 8U);
     hello->maximumContacts = FFRReadUInt16LE(payload + 12U);
-    if ((hello->capabilities & ~FFR_TOOLS_CAPABILITY_WINDOWS_PRECISION_TOUCHPAD) != 0U ||
-        ((hello->capabilities & FFR_TOOLS_CAPABILITY_WINDOWS_PRECISION_TOUCHPAD) == 0U &&
-         hello->maximumContacts != 0U) ||
-        hello->maximumContacts > 5U) {
+    if ((hello->capabilities & ~FFR_TOOLS_SUPPORTED_CAPABILITIES) != 0U ||
+        hello->maximumContacts != 0U) {
         return false;
     }
     return true;
@@ -99,7 +97,7 @@ size_t FFRToolsEncodeHelloAck(uint8_t bytes[FFR_TOOLS_HEADER_BYTES +
                               uint32_t acceptedCapabilities)
 {
     if (bytes == NULL ||
-        (acceptedCapabilities & ~FFR_TOOLS_CAPABILITY_WINDOWS_PRECISION_TOUCHPAD) != 0U) {
+        (acceptedCapabilities & ~FFR_TOOLS_SUPPORTED_CAPABILITIES) != 0U) {
         return 0U;
     }
     memset(bytes, 0, FFR_TOOLS_HEADER_BYTES + FFR_TOOLS_ACK_PAYLOAD_BYTES);
@@ -163,8 +161,8 @@ static UINT FFRToolsOnDataReceived(IWTSVirtualChannelCallback *channelCallback,
         return ERROR_INVALID_DATA;
     }
 
-    /* The control channel exists before the outbound PTP pipeline. Never
-       negotiate a capability that this client cannot service end to end. */
+    /* Tools v1 is a packaging and control-plane baseline. Never negotiate a
+       capability that this client cannot service end to end. */
     const uint32_t acceptedCapabilities = 0U;
     uint8_t response[FFR_TOOLS_HEADER_BYTES + FFR_TOOLS_ACK_PAYLOAD_BYTES] = {0};
     const size_t responseLength =

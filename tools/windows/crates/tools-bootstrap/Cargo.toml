@@ -1,8 +1,0 @@
-[package]
-name = "farframe-tools-bootstrap"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-
-[dependencies]
-
