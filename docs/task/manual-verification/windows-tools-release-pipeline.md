@@ -54,7 +54,7 @@
 
 ## 当前执行状态（2026-08-25）
 
-- macOS 全量 Xcode 测试：已通过，Core 14、App 133、Bridge 10，共 157/157；其中 Tools 清单
+- macOS 全量 Xcode 测试：已通过，Core 14、App 134、Bridge 10，共 158/158；其中 Tools 清单
   策略测试 8/8。
 - macOS Release 配置编译：已通过。
 - shell 语法、workflow YAML 解析、真实 x64 开发包校验及错误架构拒绝：已通过。
@@ -70,6 +70,12 @@
 - 下载后 DMG 验证：已通过。DMG 校验并只读挂载成功；App 版本为 `0.1.10`、主程序包含
   `x86_64 arm64`、严格代码签名校验通过；App 内两套 MSI/manifest/校验文件齐全，均通过
   `release-unsigned` 清单策略，且内嵌 MSI 与流水线原始 MSI 逐字节一致。
+- `v0.1.11` 本地发布候选：已通过。先清理并重新构建 arm64、x86_64 两套固定原生依赖，随后
+  完成 Universal 合并、Release 构建、自包含运行时检查和 DMG 校验；从 DMG 复制到独立临时目录的
+  App 版本为 `0.1.11`，主程序包含 `x86_64 arm64`，严格代码签名校验通过。App 内含 Tools
+  `0.1.4` 的 x64 与 ARM64 MSI、对应清单和 SHA-256 文件，两套 MSI 校验均通过。
+- 当前代码的真实 Windows NLA 集成：已通过。连接已完成 NLA 协商，非文本输入已发送，并安全消费
+  7 次帧更新。该结果验证协议集成，但不能替代从正式 Release 下载的 GUI App 验收。
 - 正式 `v*` 标签的 GitHub Release 写入、Windows x64/ARM64 两种实机安装与运行：未执行；候选
   构建和包内完整性已经闭环，但不能据此宣称 ARM64 运行验收完成。
 
