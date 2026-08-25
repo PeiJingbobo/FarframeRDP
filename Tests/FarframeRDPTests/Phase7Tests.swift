@@ -293,12 +293,30 @@ final class Phase7Tests: XCTestCase {
         XCTAssertFalse(draft.remoteAppOptions.enabled)
         XCTAssertFalse(draft.reconnectOptions.enabled)
         XCTAssertEqual(draft.reconnectOptions.maximumAttempts, 3)
+        XCTAssertTrue(draft.redirectOptions.clipboardEnabled)
         XCTAssertTrue(draft.redirectOptions.clipboardText)
+        XCTAssertFalse(draft.redirectOptions.clipboardFormattedText)
+        XCTAssertFalse(draft.redirectOptions.clipboardImages)
+        XCTAssertFalse(draft.redirectOptions.clipboardFiles)
+        XCTAssertEqual(draft.redirectOptions.clipboardDirection, .bidirectional)
+        XCTAssertTrue(draft.redirectOptions.confirmClipboardFiles)
         XCTAssertTrue(draft.redirectOptions.audioPlayback)
         XCTAssertFalse(draft.redirectOptions.microphoneRedirection)
         XCTAssertEqual(draft.redirectOptions.microphoneDeviceName, "")
         XCTAssertFalse(draft.redirectOptions.directoryRedirectionEnabled)
         XCTAssertNil(draft.redirectOptions.enabledDirectoryPath)
+    }
+
+    func testNewProfileEnablesAllClipboardCapabilitiesWithoutFileConfirmation() {
+        let redirectOptions = ConnectionProfileDraft().redirectOptions
+
+        XCTAssertTrue(redirectOptions.clipboardEnabled)
+        XCTAssertTrue(redirectOptions.clipboardText)
+        XCTAssertTrue(redirectOptions.clipboardFormattedText)
+        XCTAssertTrue(redirectOptions.clipboardImages)
+        XCTAssertTrue(redirectOptions.clipboardFiles)
+        XCTAssertEqual(redirectOptions.clipboardDirection, .bidirectional)
+        XCTAssertFalse(redirectOptions.confirmClipboardFiles)
     }
 
     func testProfileValidationClampsReconnectAttemptsToFiniteRange() throws {

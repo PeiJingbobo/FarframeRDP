@@ -895,6 +895,14 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
         toolsInstallerMenuItem?.submenu?.items.map(\.title) ?? []
     }
 
+    var toolsInstallerCopyMenuIsAvailable: Bool {
+        toolsInstallerCopyMenuItem?.isEnabled == true
+    }
+
+    var toolsInstallerSubmenuAutoenablesItems: Bool? {
+        toolsInstallerMenuItem?.submenu?.autoenablesItems
+    }
+
     var toolsConnectionStatusTitle: String? {
         toolsStatusMenuItem?.title
     }
@@ -1295,6 +1303,9 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
             keyEquivalent: ""
         )
         let installMenu = NSMenu(title: installItem.title)
+        // This submenu has its own validation cycle. If automatic enabling is
+        // left on, AppKit re-enables the copy action when the submenu opens.
+        installMenu.autoenablesItems = false
         let copyItem = NSMenuItem(
             title: String(localized: "复制到 Windows 剪贴板"),
             action: #selector(copyToolsInstallerToWindows),
@@ -1403,6 +1414,9 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
     private func updateToolsToolbarButton() {
         toolsStatusMenuItem?.title = toolsConnectionStatusTitle(for: toolsConnectionState)
         toolsInstallerMenuItem?.isEnabled = toolsInstallerPackageAvailable
+        toolsInstallerCopyMenuItem?.title = toolsInstallerClipboardAvailable
+            ? String(localized: "复制到 Windows 剪贴板")
+            : String(localized: "复制到 Windows 剪贴板（未启用文件剪贴板）")
         toolsInstallerCopyMenuItem?.isEnabled = toolsInstallerPackageAvailable &&
             toolsInstallerClipboardAvailable
         toolsInstallerFinderMenuItem?.isEnabled = toolsInstallerPackageAvailable

@@ -192,11 +192,11 @@ struct ProfileRedirectOptions: Codable, Equatable, Sendable {
     init(
         clipboardEnabled: Bool = true,
         clipboardText: Bool = true,
-        clipboardFormattedText: Bool = false,
-        clipboardImages: Bool = false,
-        clipboardFiles: Bool = false,
+        clipboardFormattedText: Bool = true,
+        clipboardImages: Bool = true,
+        clipboardFiles: Bool = true,
         clipboardDirection: ClipboardTransferDirection = .bidirectional,
-        confirmClipboardFiles: Bool = true,
+        confirmClipboardFiles: Bool = false,
         audioPlayback: Bool = true,
         microphoneRedirection: Bool = false,
         microphoneDeviceName: String = "",
@@ -345,7 +345,15 @@ struct ConnectionProfileDraft: Equatable, Sendable {
             redirectOptions: ProfileOptionsCodec.decode(
                 ProfileRedirectOptions.self,
                 from: profile.redirectOptions,
-                default: ProfileRedirectOptions()
+                // Profiles created before redirect options were persisted used
+                // the original text-only clipboard behavior. Keep that legacy
+                // fallback separate from the defaults for newly created profiles.
+                default: ProfileRedirectOptions(
+                    clipboardFormattedText: false,
+                    clipboardImages: false,
+                    clipboardFiles: false,
+                    confirmClipboardFiles: true
+                )
             ),
             shortcutProfileID: profile.shortcutProfileID
         )

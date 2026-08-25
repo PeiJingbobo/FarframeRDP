@@ -659,8 +659,18 @@ final class FarframeRDPTests: XCTestCase {
         XCTAssertFalse(copied)
 
         manager.toolsInstallerPackageAvailable = true
-        manager.toolsInstallerClipboardAvailable = true
         XCTAssertTrue(manager.toolsInstallerMenuIsAvailable)
+        XCTAssertEqual(manager.toolsInstallerSubmenuAutoenablesItems, false)
+        XCTAssertFalse(manager.toolsInstallerCopyMenuIsAvailable)
+        XCTAssertEqual(manager.toolsInstallerSubmenuTitles, [
+            "复制到 Windows 剪贴板（未启用文件剪贴板）",
+            "在“访达”中打开安装包目录",
+        ])
+        manager.copyToolsInstallerToWindows()
+        XCTAssertFalse(copied)
+
+        manager.toolsInstallerClipboardAvailable = true
+        XCTAssertTrue(manager.toolsInstallerCopyMenuIsAvailable)
         XCTAssertEqual(manager.toolsInstallerSubmenuTitles, [
             "复制到 Windows 剪贴板",
             "在“访达”中打开安装包目录",
