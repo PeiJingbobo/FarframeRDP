@@ -76,8 +76,21 @@
   `0.1.4` 的 x64 与 ARM64 MSI、对应清单和 SHA-256 文件，两套 MSI 校验均通过。
 - 当前代码的真实 Windows NLA 集成：已通过。连接已完成 NLA 协商，非文本输入已发送，并安全消费
   7 次帧更新。该结果验证协议集成，但不能替代从正式 Release 下载的 GUI App 验收。
-- 正式 `v*` 标签的 GitHub Release 写入、Windows x64/ARM64 两种实机安装与运行：未执行；候选
-  构建和包内完整性已经闭环，但不能据此宣称 ARM64 运行验收完成。
+- 正式 `v0.1.11` 流水线与 GitHub Release：已通过，run
+  [32823246210](https://github.com/PeiJingbobo/FarframeRDP/actions/runs/32823246210)，提交
+  `4642ad2f85f40417a1a358b9696fce5a087acedc`。x64 MSI、ARM64 MSI、Universal DMG 和正式
+  Release 创建均成功；Release 为非草稿、非预发布，共包含 DMG、两个 MSI 和三份校验文件。
+- 从正式 Release 重新下载的资产：已通过。DMG SHA-256 为
+  `415ab27efcde5a7c1df80773b3710d3092a70c32b2db7f6eae7729d50c409206`，x64 MSI 为
+  `6cf86d280c58ae146890f346f78649b0a628ff3717e5c8581d6541023fa4ae9d`，ARM64 MSI 为
+  `06b7e879972747815a6536a2b8eaf0df7b75eb0c0d6ecb7c2d8c9b5c9d45e8de`。三份发布校验文件
+  均验证通过。
+- 正式 DMG 安装后检查：已通过。App 已复制到 DerivedData 外的独立目录；版本为 `0.1.11`，
+  主程序包含 `x86_64 arm64`，最低系统版本为 macOS 14.0，Xcode/SDK 构建元数据存在，严格
+  代码签名和自包含运行时检查通过。内嵌的两套 MSI 均通过架构/签名清单策略和 SHA-256 校验，
+  并与 Release 中的独立 MSI 逐字节一致。
+- 正式 Release 的 Windows x64/ARM64 两种实机安装与运行、下载后 GUI App 的真实 RDP 连接：
+  尚未执行；发布与包内完整性已经闭环，但不能据此宣称 ARM64 运行验收完成。
 
 ## 已知限制
 
