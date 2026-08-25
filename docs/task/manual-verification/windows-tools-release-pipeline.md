@@ -58,8 +58,20 @@
   策略测试 8/8。
 - macOS Release 配置编译：已通过。
 - shell 语法、workflow YAML 解析、真实 x64 开发包校验及错误架构拒绝：已通过。
-- GitHub Windows x64/ARM64 Job、最终 DMG/Release 资产和两种 Windows 实机安装：未执行；必须在
-  推送标签后分别记录，当前不能据此宣称发布流水线或 ARM64 运行验收完成。
+- GitHub hosted runner 完整候选流水线：已通过，run
+  [32817210456](https://github.com/PeiJingbobo/FarframeRDP/actions/runs/32817210456)，提交
+  `ccf6ecdd6e60f491074cc98514fc544994da6caa`。x64、ARM64 和 Universal DMG 三个 Job 均成功；
+  手动分支运行按设计跳过正式 GitHub Release 写入。
+- 从成功 run 重新下载的候选 artifact：已通过。DMG 为 14,309,757 字节，SHA-256
+  `201e94c2b4fec42b7f51f207b8c1e68be47978142a50102943b7fd0f1b1755a0`；x64 MSI 为
+  499,712 字节，SHA-256 `dd9bcf75e2cd65beff91cd402060a139f77e32ec878b64fbf7d5362801ff66ab`；
+  ARM64 MSI 为 491,520 字节，SHA-256
+  `9d1188060eab908306879a1c8bcfce2d6a9a85aafdf8cfd98be6887f3d3ec783`。
+- 下载后 DMG 验证：已通过。DMG 校验并只读挂载成功；App 版本为 `0.1.10`、主程序包含
+  `x86_64 arm64`、严格代码签名校验通过；App 内两套 MSI/manifest/校验文件齐全，均通过
+  `release-unsigned` 清单策略，且内嵌 MSI 与流水线原始 MSI 逐字节一致。
+- 正式 `v*` 标签的 GitHub Release 写入、Windows x64/ARM64 两种实机安装与运行：未执行；候选
+  构建和包内完整性已经闭环，但不能据此宣称 ARM64 运行验收完成。
 
 ## 已知限制
 
