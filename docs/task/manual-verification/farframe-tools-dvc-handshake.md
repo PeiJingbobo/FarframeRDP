@@ -10,7 +10,7 @@ standard-wheel/RDPEI trackpad behavior.
 
 - Earlier control-plane implementation passed isolated protocol and real RDP
   testing on 2026-08-24.
-- Corrected integration from `codex/remote-trackpad-redesign-v2`: 14 accepted
+- Corrected integration from accepted redesign ancestor `cae68e8`: 14 accepted
   trackpad tests plus 7 Tools integration tests passed on 2026-08-25. Native
   bridge sanitizer tests and static-addin retention checks also passed.
 - Real-session DVC and trackpad regression remains not run for this branch.

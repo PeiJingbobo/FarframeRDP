@@ -5,7 +5,8 @@
 
 ## Context
 
-The accepted remote-trackpad baseline is `codex/remote-trackpad-redesign-v2`.
+The accepted remote-trackpad baseline is the immutable redesign ancestor
+`cae68e81a4169158656f29cb179e318729cf0d2b`, now contained in the final Tools branch.
 It keeps normal scrolling on standard RDP wheel events and sends only AppKit-
 recognized pinch/rotation through optional RDPEI. Farframe Tools v1 must package
 Windows-side utilities without replacing, bypassing or reclassifying that

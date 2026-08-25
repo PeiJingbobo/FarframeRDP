@@ -10,7 +10,7 @@ accepted standard-wheel/RDPEI trackpad implementation.
 
 - The prior MSI UI, embedded-cabinet and same-version development-upgrade flow
   passed on 2026-08-24.
-- Corrected agent-only package based on `codex/remote-trackpad-redesign-v2`:
+- Corrected agent-only package based on accepted redesign ancestor `cae68e8`:
   14 accepted trackpad tests and 7 Tools integration tests passed on
   2026-08-25. The Rust workspace passed formatting, native and Windows-target
   checks, and 4 unit tests. Windows MSI build and manual validation remain
