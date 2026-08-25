@@ -74,8 +74,10 @@ components. Uninstall the development MSI when testing is complete.
 - Existing-window activation, stopped-Agent launch, and repeated-open
   single-instance checks passed in the Windows interactive user session on
   2026-08-25; the installed Agent and reconnect task were restored afterward.
-- Human Start search, physical desktop shortcut, upgrade, touchpad regression,
-  and uninstall cleanup acceptance: not yet run.
+- Operator acceptance: the installed Start menu entry and desktop shortcut were
+  both reported as created successfully on 2026-08-25.
+- Repeated graphical Start-search selection, touchpad regression, and uninstall
+  cleanup acceptance: not yet recorded.
 
 ## Known limitations
 

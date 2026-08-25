@@ -67,8 +67,10 @@ clear its icon cache before reporting an asset failure.
   on 2026-08-25.
 - MSI decompilation confirmed `ARPPRODUCTICON` and an embedded nine-size ICO;
   the extracted ICO exactly matched the source asset on 2026-08-25.
-- Human Explorer, tray, title-bar, Installed Apps, scaling, and gesture
-  acceptance: not yet run.
+- Operator acceptance: the installed Windows application icon was reported as
+  visually well adapted on 2026-08-25.
+- Detailed Explorer view-size matrix, 100%/150%/200% scaling evidence, and
+  uninstall icon-cache behavior: not yet recorded.
 
 ## Known limitations
 
