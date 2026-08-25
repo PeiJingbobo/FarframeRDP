@@ -19,7 +19,11 @@ enum RemoteInputCommand: Equatable, Sendable {
     case pointerMove(RemotePointerPosition)
     case pointerButton(RemotePointerButton, down: Bool, position: RemotePointerPosition)
     case wheel(delta: Int16, horizontal: Bool, position: RemotePointerPosition)
-    case touch(phase: RemoteTouchPhase, contacts: [RemoteTouchContact])
+    case touch(
+        phase: RemoteTouchPhase,
+        contacts: [RemoteTouchContact],
+        desktopSize: RemoteDesktopSize
+    )
     case synchronizeLocks(capsLock: Bool, numLock: Bool, scrollLock: Bool)
     case releaseAll
     case resize(RemoteDesktopSize)

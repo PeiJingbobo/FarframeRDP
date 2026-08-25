@@ -519,7 +519,7 @@ private final class ConnectionWorker: @unchecked Sendable {
                 position.x,
                 position.y
             )
-        case let .touch(phase, contacts):
+        case let .touch(phase, contacts, desktopSize):
             touchPhaseName = phase.diagnosticName
             let nativePhase: FFRTouchPhase
             switch phase {
@@ -536,9 +536,11 @@ private final class ConnectionWorker: @unchecked Sendable {
                 )
             }
             result = nativeContacts.withUnsafeBufferPointer { buffer in
-                FFRSessionSendTouchContacts(
+                FFRSessionSendToolsTouchContacts(
                     current,
                     nativePhase,
+                    UInt16(desktopSize.width),
+                    UInt16(desktopSize.height),
                     buffer.baseAddress,
                     buffer.count
                 )
@@ -1819,6 +1821,11 @@ final class SessionCoordinator: ObservableObject {
         rdpeiReady && !rdpeiSuspended
     }
     @Published private(set) var toolsConnectionState: ToolsConnectionState = .unavailable
+
+    var toolsTouchIsUsable: Bool {
+        guard case let .ready(capabilities) = toolsConnectionState else { return false }
+        return capabilities & 1 != 0
+    }
 
     var onDesktopSizeChange: (@MainActor (RemoteDesktopSize) -> Void)?
     var onFrameUpdate: (@MainActor (

@@ -3,7 +3,7 @@ param(
     [ValidateSet("x64")]
     [string] $Architecture = "x64",
     [ValidatePattern("^[0-9]+\.[0-9]+\.[0-9]+$")]
-    [string] $Version = "0.1.0",
+    [string] $Version = "0.1.1",
     [string] $OutputDirectory
 )
 
@@ -60,6 +60,35 @@ try {
         throw "Expected Tools agent executable was not produced."
     }
 
+    $cmakeCommand = Get-Command cmake.exe -ErrorAction SilentlyContinue
+    $cmakeExecutable = if ($null -ne $cmakeCommand) { $cmakeCommand.Source } else { $null }
+    if ([string]::IsNullOrWhiteSpace($cmakeExecutable)) {
+        $visualStudioCMakePattern = Join-Path $env:ProgramFiles `
+            "Microsoft Visual Studio\*\*\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
+        $bundledCMake = Get-ChildItem -Path $visualStudioCMakePattern -File -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+        if ($null -ne $bundledCMake) {
+            $cmakeExecutable = $bundledCMake.FullName
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($cmakeExecutable)) {
+        throw "CMake is unavailable. Install CMake 3.25 or newer before packaging."
+    }
+    $clientSource = Join-Path $workspace "native\touchpad-client"
+    $clientBuild = Join-Path $workspace "target\native-touchpad-client-x64"
+    & $cmakeExecutable -S $clientSource -B $clientBuild -A x64
+    if ($LASTEXITCODE -ne 0) { throw "Touchpad client CMake configure failed with exit code $LASTEXITCODE." }
+    & $cmakeExecutable --build $clientBuild --config Release
+    if ($LASTEXITCODE -ne 0) { throw "Touchpad client build failed with exit code $LASTEXITCODE." }
+    $touchpadClient = Join-Path $clientBuild "Release\farframe-tools-touchpad-client.exe"
+    if (-not (Test-Path -LiteralPath $touchpadClient -PathType Leaf)) {
+        throw "Expected touchpad client executable was not produced."
+    }
+    $thirdPartyNotices = Join-Path $workspace "THIRD-PARTY-NOTICES.txt"
+    if (-not (Test-Path -LiteralPath $thirdPartyNotices -PathType Leaf)) {
+        throw "Expected third-party notices file is unavailable."
+    }
+
     New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
     $existingCabinets = @(Get-ChildItem -LiteralPath $OutputDirectory -Filter "*.cab" -File)
     if ($existingCabinets.Count -ne 0) {
@@ -77,6 +106,8 @@ try {
             -arch x64 `
             -d "ToolsVersion=$Version" `
             -d "AgentExecutable=$agent" `
+            -d "TouchpadClientExecutable=$touchpadClient" `
+            -d "ThirdPartyNotices=$thirdPartyNotices" `
             -out $stagedMsi
         if ($LASTEXITCODE -ne 0) {
             throw "WiX packaging failed with exit code $LASTEXITCODE."
@@ -100,7 +131,7 @@ try {
         installer = [System.IO.Path]::GetFileName($msi)
         sha256 = $hash
         signature = "development-unsigned"
-        capabilities = @("tools-dvc-control-plane")
+        capabilities = @("tools-dvc-control-plane", "touchpad-gesture-injection")
     }
     $manifestJson = $manifest | ConvertTo-Json -Depth 4
     $utf8WithoutBom = New-Object System.Text.UTF8Encoding($false)

@@ -15,7 +15,10 @@ struct ToolsInstallerManifest: Decodable, Equatable {
 struct ToolsInstallerPackage: Equatable {
     static let maximumInstallerBytes = 256 * 1024 * 1024
     static let productIdentifier = "farframe-tools"
-    static let requiredCapability = "tools-dvc-control-plane"
+    static let requiredCapabilities = [
+        "tools-dvc-control-plane",
+        "touchpad-gesture-injection",
+    ]
 
     let directoryURL: URL
     let installerURL: URL
@@ -37,6 +40,10 @@ struct ToolsInstallerPackage: Equatable {
            !configuredPath.isEmpty {
             candidates.append(URL(fileURLWithPath: configuredPath, isDirectory: true))
         }
+        candidates.append(
+            URL(fileURLWithPath: fileManager.currentDirectoryPath, isDirectory: true)
+                .appendingPathComponent("tools/windows/dist/x64", isDirectory: true)
+        )
         candidates.append(
             URL(fileURLWithPath: fileManager.currentDirectoryPath, isDirectory: true)
                 .appendingPathComponent(".release/FarframeTools/windows-x64", isDirectory: true)
@@ -66,7 +73,7 @@ struct ToolsInstallerPackage: Equatable {
         guard manifest.schemaVersion == 1,
               manifest.product == productIdentifier,
               manifest.architecture == "x64",
-              manifest.capabilities == [requiredCapability],
+              manifest.capabilities == requiredCapabilities,
               isSimpleFileName(manifest.installer),
               manifest.installer.lowercased().hasSuffix(".msi"),
               manifest.sha256.count == 64,

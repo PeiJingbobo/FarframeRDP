@@ -261,9 +261,9 @@ struct SettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Section("触摸应用手势（实验）") {
+            Section("Windows 精确式触控板（实验）") {
                 Toggle(
-                    "将系统识别的捏合发送为远端触摸手势",
+                    "通过 Farframe Tools 发送捏合手势",
                     isOn: $trackpadSettings.applicationGesturesEnabled
                 )
 
@@ -284,12 +284,12 @@ struct SettingsView: View {
                 }
 
                 Toggle(
-                    "发送系统识别的双指旋转",
+                    "通过 Farframe Tools 发送双指旋转",
                     isOn: $trackpadSettings.rotationEnabled
                 )
                 .disabled(!trackpadSettings.applicationGesturesEnabled)
 
-                Text("此模式通过标准 RDPEI 向触摸感知应用发送两个屏幕触点，不是 Windows Precision Touchpad，也不支持系统三指或四指手势。启用或关闭主开关后请重新连接当前会话。")
+                Text("此模式需要在远端 Windows 11 安装并运行 Farframe Tools。未安装、已卸载或 Tools 通道未就绪时不会发送捏合与旋转，也不会回退到 RDPEI；标准鼠标和双指滚动保持可用。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

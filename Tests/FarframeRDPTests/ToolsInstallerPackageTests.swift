@@ -13,7 +13,10 @@ final class ToolsInstallerPackageTests: XCTestCase {
         )
 
         XCTAssertEqual(package.manifest.product, "farframe-tools")
-        XCTAssertEqual(package.manifest.capabilities, ["tools-dvc-control-plane"])
+        XCTAssertEqual(
+            package.manifest.capabilities,
+            ["tools-dvc-control-plane", "touchpad-gesture-injection"]
+        )
         XCTAssertEqual(package.installerURL.lastPathComponent, "FarframeTools-test.msi")
     }
 
@@ -98,7 +101,7 @@ final class ToolsInstallerPackageTests: XCTestCase {
             "installer": installerName,
             "sha256": hashOverride ?? hash,
             "signature": signature,
-            "capabilities": ["tools-dvc-control-plane"],
+            "capabilities": ["tools-dvc-control-plane", "touchpad-gesture-injection"],
         ]
         let manifestData = try JSONSerialization.data(
             withJSONObject: manifest,

@@ -8,7 +8,6 @@
     InstallerVersion="500">
     <SummaryInformation Description="Farframe Tools for the Farframe RDP dynamic channel" />
     <MajorUpgrade
-      AllowSameVersionUpgrades="yes"
       DowngradeErrorMessage="A newer Farframe Tools version is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
@@ -64,6 +63,26 @@
               Source="$(AgentExecutable)"
               Name="farframe-tools-agent.exe"
               KeyPath="yes" />
+            <RegistryValue
+              Root="HKCU"
+              Key="Software\Microsoft\Windows\CurrentVersion\Run"
+              Name="Farframe Tools"
+              Type="string"
+              Value="&quot;[#AgentExecutable]&quot; run" />
+          </Component>
+          <Component Id="TouchpadClientComponent" Guid="*">
+            <File
+              Id="TouchpadClientExecutable"
+              Source="$(TouchpadClientExecutable)"
+              Name="farframe-tools-touchpad-client.exe"
+              KeyPath="yes" />
+          </Component>
+          <Component Id="ThirdPartyNoticesComponent" Guid="*">
+            <File
+              Id="ThirdPartyNotices"
+              Source="$(ThirdPartyNotices)"
+              Name="THIRD-PARTY-NOTICES.txt"
+              KeyPath="yes" />
           </Component>
         </Directory>
       </Directory>
@@ -71,6 +90,27 @@
 
     <Feature Id="Complete" Title="Farframe Tools" Level="1">
       <ComponentRef Id="AgentComponent" />
+      <ComponentRef Id="TouchpadClientComponent" />
+      <ComponentRef Id="ThirdPartyNoticesComponent" />
     </Feature>
+
+    <CustomAction
+      Id="StopAgent"
+      FileRef="AgentExecutable"
+      ExeCommand="stop"
+      Execute="immediate"
+      Return="check"
+      Impersonate="yes" />
+    <CustomAction
+      Id="StartAgent"
+      FileRef="AgentExecutable"
+      ExeCommand="run"
+      Execute="immediate"
+      Return="asyncNoWait"
+      Impersonate="yes" />
+    <InstallExecuteSequence>
+      <Custom Action="StopAgent" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="StartAgent" After="InstallFinalize" Condition="NOT Installed" />
+    </InstallExecuteSequence>
   </Package>
 </Wix>

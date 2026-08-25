@@ -3,14 +3,16 @@ pub const PROTOCOL_MAJOR: u16 = 1;
 pub const PROTOCOL_MINOR: u16 = 0;
 pub const MESSAGE_HELLO: u16 = 1;
 pub const MESSAGE_HELLO_ACK: u16 = 2;
+pub const MESSAGE_TOUCH_FRAME: u16 = 3;
 pub const HEADER_BYTES: usize = 16;
 pub const HELLO_PAYLOAD_BYTES: usize = 16;
 pub const ACK_PAYLOAD_BYTES: usize = 8;
+pub const TOUCH_FRAME_FIXED_BYTES: usize = 16;
+pub const TOUCH_CONTACT_BYTES: usize = 6;
 pub const MAX_MESSAGE_BYTES: usize = 256;
-/// Tools v1 only negotiates the control plane. Future capabilities must be
-/// added deliberately with a protocol revision and an end-to-end data path.
-pub const SUPPORTED_CAPABILITIES: u32 = 0;
-pub const MAX_CONTACTS: u16 = 0;
+pub const CAPABILITY_TOUCH_INJECTION: u32 = 1;
+pub const SUPPORTED_CAPABILITIES: u32 = CAPABILITY_TOUCH_INJECTION;
+pub const MAX_CONTACTS: u16 = 2;
 pub const CHANNEL_PDU_HEADER_BYTES: usize = 8;
 pub const CHANNEL_CHUNK_BYTES: usize = 1600;
 pub const CHANNEL_PDU_BYTES: usize = CHANNEL_PDU_HEADER_BYTES + CHANNEL_CHUNK_BYTES;
@@ -27,6 +29,31 @@ pub struct ChannelChunk<'a> {
     pub first: bool,
     pub last: bool,
     pub payload: &'a [u8],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u16)]
+pub enum TouchPhase {
+    Begin = 1,
+    Update = 2,
+    End = 3,
+    Cancel = 4,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TouchContact {
+    pub id: u16,
+    pub x: u16,
+    pub y: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TouchFrame {
+    pub generation: u64,
+    pub phase: TouchPhase,
+    pub desktop_width: u16,
+    pub desktop_height: u16,
+    pub contacts: Vec<TouchContact>,
 }
 
 fn put_u16(bytes: &mut [u8], offset: usize, value: u16) {
@@ -48,6 +75,10 @@ fn get_u32(bytes: &[u8], offset: usize) -> u32 {
         bytes[offset + 2],
         bytes[offset + 3],
     ])
+}
+
+fn get_u64(bytes: &[u8], offset: usize) -> u64 {
+    u64::from_le_bytes(bytes[offset..offset + 8].try_into().expect("checked slice"))
 }
 
 pub fn encode_hello(version: (u16, u16, u16), capabilities: u32, contacts: u16) -> Vec<u8> {
@@ -116,6 +147,74 @@ pub fn decode_channel_chunk(bytes: &[u8]) -> Result<ChannelChunk<'_>, &'static s
     })
 }
 
+pub fn decode_touch_frame(bytes: &[u8]) -> Result<TouchFrame, &'static str> {
+    if bytes.len() < HEADER_BYTES + TOUCH_FRAME_FIXED_BYTES
+        || bytes.len() > MAX_MESSAGE_BYTES
+        || &bytes[0..4] != b"FFTL"
+    {
+        return Err("invalid-touch-frame-length");
+    }
+    if get_u16(bytes, 4) != PROTOCOL_MAJOR
+        || get_u16(bytes, 6) > PROTOCOL_MINOR
+        || get_u16(bytes, 8) != MESSAGE_TOUCH_FRAME
+        || get_u16(bytes, 10) != 0
+    {
+        return Err("invalid-touch-frame-header");
+    }
+    let payload_length =
+        usize::try_from(get_u32(bytes, 12)).map_err(|_| "invalid-touch-frame-length")?;
+    if payload_length != bytes.len() - HEADER_BYTES {
+        return Err("invalid-touch-frame-length");
+    }
+    let payload = &bytes[HEADER_BYTES..];
+    let generation = get_u64(payload, 0);
+    let phase = match get_u16(payload, 8) {
+        1 => TouchPhase::Begin,
+        2 => TouchPhase::Update,
+        3 => TouchPhase::End,
+        4 => TouchPhase::Cancel,
+        _ => return Err("invalid-touch-phase"),
+    };
+    let count = usize::from(get_u16(payload, 10));
+    let desktop_width = get_u16(payload, 12);
+    let desktop_height = get_u16(payload, 14);
+    if generation == 0
+        || count == 0
+        || count > usize::from(MAX_CONTACTS)
+        || desktop_width == 0
+        || desktop_height == 0
+        || payload_length != TOUCH_FRAME_FIXED_BYTES + count * TOUCH_CONTACT_BYTES
+    {
+        return Err("invalid-touch-frame");
+    }
+    let mut contacts = Vec::with_capacity(count);
+    for index in 0..count {
+        let offset = TOUCH_FRAME_FIXED_BYTES + index * TOUCH_CONTACT_BYTES;
+        let contact = TouchContact {
+            id: get_u16(payload, offset),
+            x: get_u16(payload, offset + 2),
+            y: get_u16(payload, offset + 4),
+        };
+        if contact.id >= MAX_CONTACTS
+            || contact.x >= desktop_width
+            || contact.y >= desktop_height
+            || contacts
+                .iter()
+                .any(|item: &TouchContact| item.id == contact.id)
+        {
+            return Err("invalid-touch-contact");
+        }
+        contacts.push(contact);
+    }
+    Ok(TouchFrame {
+        generation,
+        phase,
+        desktop_width,
+        desktop_height,
+        contacts,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -123,10 +222,10 @@ mod tests {
     #[test]
     fn hello_matches_the_cross_language_vector() {
         assert_eq!(
-            encode_hello((0, 1, 0), 0, 0),
+            encode_hello((0, 1, 0), 1, 2),
             vec![
                 b'F', b'F', b'T', b'L', 1, 0, 0, 0, 1, 0, 0, 0, 16, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0,
-                0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 1, 0, 0, 0, 2, 0, 0, 0,
             ]
         );
     }
@@ -139,10 +238,12 @@ mod tests {
         put_u16(&mut ack, 6, PROTOCOL_MINOR);
         put_u16(&mut ack, 8, MESSAGE_HELLO_ACK);
         put_u32(&mut ack, 12, ACK_PAYLOAD_BYTES as u32);
+        put_u32(&mut ack, HEADER_BYTES, SUPPORTED_CAPABILITIES);
+        put_u32(&mut ack, HEADER_BYTES + 4, u32::from(MAX_CONTACTS));
         assert_eq!(
             decode_hello_ack(&ack),
             Ok(HelloAck {
-                accepted_capabilities: 0
+                accepted_capabilities: 1
             })
         );
         ack[HEADER_BYTES] = 2;
@@ -155,8 +256,8 @@ mod tests {
 
     #[test]
     fn hello_encoder_rejects_future_capabilities_and_contacts() {
-        assert!(std::panic::catch_unwind(|| encode_hello((0, 1, 0), 1, 0)).is_err());
-        assert!(std::panic::catch_unwind(|| encode_hello((0, 1, 0), 0, 1)).is_err());
+        assert!(std::panic::catch_unwind(|| encode_hello((0, 1, 0), 0, 2)).is_err());
+        assert!(std::panic::catch_unwind(|| encode_hello((0, 1, 0), 1, 1)).is_err());
     }
 
     #[test]
@@ -182,5 +283,29 @@ mod tests {
         pdu[0] = 3;
         pdu[4] = 0x80;
         assert_eq!(decode_channel_chunk(&pdu), Err("invalid-channel-flags"));
+    }
+
+    #[test]
+    fn touch_frame_rejects_bad_bounds_and_decodes_vector() {
+        let mut frame = vec![0; HEADER_BYTES + TOUCH_FRAME_FIXED_BYTES + 12];
+        frame[0..4].copy_from_slice(b"FFTL");
+        put_u16(&mut frame, 4, PROTOCOL_MAJOR);
+        put_u16(&mut frame, 6, PROTOCOL_MINOR);
+        put_u16(&mut frame, 8, MESSAGE_TOUCH_FRAME);
+        put_u32(&mut frame, 12, 28);
+        frame[HEADER_BYTES..HEADER_BYTES + 8].copy_from_slice(&7_u64.to_le_bytes());
+        put_u16(&mut frame, HEADER_BYTES + 8, TouchPhase::Begin as u16);
+        put_u16(&mut frame, HEADER_BYTES + 10, 2);
+        put_u16(&mut frame, HEADER_BYTES + 12, 1920);
+        put_u16(&mut frame, HEADER_BYTES + 14, 1080);
+        put_u16(&mut frame, HEADER_BYTES + 16, 0);
+        put_u16(&mut frame, HEADER_BYTES + 18, 400);
+        put_u16(&mut frame, HEADER_BYTES + 20, 500);
+        put_u16(&mut frame, HEADER_BYTES + 22, 1);
+        put_u16(&mut frame, HEADER_BYTES + 24, 800);
+        put_u16(&mut frame, HEADER_BYTES + 26, 500);
+        assert_eq!(decode_touch_frame(&frame).unwrap().contacts.len(), 2);
+        put_u16(&mut frame, HEADER_BYTES + 24, 1920);
+        assert_eq!(decode_touch_frame(&frame), Err("invalid-touch-contact"));
     }
 }

@@ -42,6 +42,7 @@ third-party/artifacts
 third-party/sources/
 tools/windows/target/
 tools/windows/dist/
+tools/windows/native/**/build/
 .tools/
 
 # Sanitizer, coverage, profiling, and diagnostics

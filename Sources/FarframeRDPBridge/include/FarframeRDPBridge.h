@@ -454,6 +454,15 @@ FFRResult FFRSessionSendTouchContacts(FFRSession *session,
                                       FFRTouchPhase phase,
                                       const FFRTouchContact *contacts,
                                       size_t count);
+/// Sends one bounded touch batch through the session-scoped Farframe Tools
+/// channel. The Agent must advertise FFR_TOOLS_CAPABILITY_TOUCH_INJECTION.
+/// Values are copied into the owner-thread queue; no RDPEI fallback occurs.
+FFRResult FFRSessionSendToolsTouchContacts(FFRSession *session,
+                                           FFRTouchPhase phase,
+                                           uint16_t desktopWidth,
+                                           uint16_t desktopHeight,
+                                           const FFRTouchContact *contacts,
+                                           size_t count);
 FFRResult FFRSessionSynchronizeLocks(FFRSession *session,
                                      bool capsLock,
                                      bool numLock,

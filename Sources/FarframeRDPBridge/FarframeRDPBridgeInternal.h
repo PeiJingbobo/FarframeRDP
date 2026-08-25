@@ -42,7 +42,8 @@ typedef enum FFRQueuedInputType {
     FFR_QUEUED_INPUT_CLIPBOARD_LOCK = 13,
     FFR_QUEUED_INPUT_CLIPBOARD_UNLOCK = 14,
     FFR_QUEUED_INPUT_TOUCH = 15,
-    FFR_QUEUED_INPUT_CANCEL_TOUCHES = 16
+    FFR_QUEUED_INPUT_CANCEL_TOUCHES = 16,
+    FFR_QUEUED_INPUT_TOOLS_TOUCH = 17
 } FFRQueuedInputType;
 
 enum { FFR_MAX_MONITOR_LAYOUTS = 16 };
@@ -65,6 +66,8 @@ typedef struct FFRQueuedInput {
     FFRTouchContact touchContacts[FFR_MAX_TOUCH_CONTACTS];
     size_t touchContactCount;
     uint64_t touchGeneration;
+    uint16_t touchDesktopWidth;
+    uint16_t touchDesktopHeight;
     FFRMonitorLayout monitors[FFR_MAX_MONITOR_LAYOUTS];
     size_t monitorCount;
     uint64_t clipboardGeneration;
@@ -189,8 +192,14 @@ struct FFRSession {
     atomic_bool rdpeiQuarantined;
     atomic_uint_fast64_t rdpeiGeneration;
     void *toolsChannelCallback;
-    bool toolsReady;
-    uint32_t toolsCapabilities;
+    atomic_bool toolsReady;
+    atomic_uint_fast32_t toolsCapabilities;
+    atomic_uint_fast64_t toolsGeneration;
+    bool toolsTouchActive;
+    FFRTouchContact toolsLastTouchContacts[FFR_MAX_TOUCH_CONTACTS];
+    size_t toolsLastTouchContactCount;
+    uint16_t toolsLastTouchDesktopWidth;
+    uint16_t toolsLastTouchDesktopHeight;
     bool hasPendingResize;
     uint32_t pendingResizeWidth;
     uint32_t pendingResizeHeight;

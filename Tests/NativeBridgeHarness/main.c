@@ -197,15 +197,15 @@ static void ValidateToolsProtocol(void)
         1U, 0U, 0U, 0U,
         16U, 0U, 0U, 0U,
         0U, 0U, 1U, 0U, 0U, 0U, 0U, 0U,
-        0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U,
+        1U, 0U, 0U, 0U, 2U, 0U, 0U, 0U,
     };
     FFRToolsHello hello = {0};
     assert(FFRToolsDecodeHello(helloBytes, sizeof(helloBytes), &hello));
     assert(hello.agentVersionMajor == 0U);
     assert(hello.agentVersionMinor == 1U);
     assert(hello.agentVersionPatch == 0U);
-    assert(hello.capabilities == 0U);
-    assert(hello.maximumContacts == 0U);
+    assert(hello.capabilities == FFR_TOOLS_CAPABILITY_TOUCH_INJECTION);
+    assert(hello.maximumContacts == 2U);
     assert(!FFRToolsDecodeHello(helloBytes, sizeof(helloBytes) - 1U, &hello));
     assert(!FFRToolsDecodeHello(NULL, sizeof(helloBytes), &hello));
     assert(!FFRToolsDecodeHello(helloBytes, sizeof(helloBytes), NULL));
@@ -215,16 +215,33 @@ static void ValidateToolsProtocol(void)
     hostileHello[24] = 0x02U;
     assert(!FFRToolsDecodeHello(hostileHello, sizeof(hostileHello), &hello));
     memcpy(hostileHello, helloBytes, sizeof(hostileHello));
-    hostileHello[28] = 6U;
+    hostileHello[28] = 1U;
     hostileHello[24] = 1U;
     assert(!FFRToolsDecodeHello(hostileHello, sizeof(hostileHello), &hello));
 
     uint8_t ack[FFR_TOOLS_HEADER_BYTES + FFR_TOOLS_ACK_PAYLOAD_BYTES] = {0};
-    assert(FFRToolsEncodeHelloAck(ack, 0U) == sizeof(ack));
+    assert(FFRToolsEncodeHelloAck(ack, FFR_TOOLS_CAPABILITY_TOUCH_INJECTION) == sizeof(ack));
     assert(memcmp(ack, "FFTL", 4U) == 0);
     assert(ack[4] == 1U && ack[8] == FFR_TOOLS_MESSAGE_HELLO_ACK);
     assert(ack[12] == FFR_TOOLS_ACK_PAYLOAD_BYTES);
-    assert(FFRToolsEncodeHelloAck(ack, 1U) == 0U);
+    assert(ack[FFR_TOOLS_HEADER_BYTES] == FFR_TOOLS_CAPABILITY_TOUCH_INJECTION);
+    assert(ack[FFR_TOOLS_HEADER_BYTES + 4U] == 2U);
+    assert(FFRToolsEncodeHelloAck(ack, 2U) == 0U);
+
+    const FFRTouchContact contacts[] = {
+        {.id = 0U, .x = 400U, .y = 500U},
+        {.id = 1U, .x = 800U, .y = 500U},
+    };
+    uint8_t frame[FFR_TOOLS_MAX_MESSAGE_BYTES] = {0};
+    const size_t frameLength = FFRToolsEncodeTouchFrame(
+        frame, sizeof(frame), 7U, FFR_TOUCH_PHASE_BEGIN,
+        1920U, 1080U, contacts, 2U);
+    assert(frameLength == FFR_TOOLS_HEADER_BYTES +
+        FFR_TOOLS_TOUCH_FRAME_FIXED_BYTES + 2U * FFR_TOOLS_TOUCH_CONTACT_BYTES);
+    assert(frame[8] == FFR_TOOLS_MESSAGE_TOUCH_FRAME);
+    assert(FFRToolsEncodeTouchFrame(frame, sizeof(frame), 0U,
+                                   FFR_TOUCH_PHASE_BEGIN, 1920U, 1080U,
+                                   contacts, 2U) == 0U);
 
     assert(FFRLoadChannelAddinEntry(
                FFR_TOOLS_CHANNEL_NAME, NULL, NULL,

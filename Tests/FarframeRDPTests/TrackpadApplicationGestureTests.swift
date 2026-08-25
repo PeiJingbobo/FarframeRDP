@@ -176,7 +176,7 @@ final class TrackpadApplicationGestureTests: XCTestCase {
     }
 
     func testMagnificationProducesBalancedDistinctTwoContactSequence() throws {
-        var synthesizer = RDPEIApplicationGestureSynthesizer()
+        var synthesizer = ToolsTouchGestureSynthesizer()
         let desktop = RemoteDesktopSize(width: 2048, height: 1280)!
         let anchor = RemotePointerPosition(x: 1024, y: 640)
 
@@ -188,9 +188,10 @@ final class TrackpadApplicationGestureTests: XCTestCase {
             anchor: anchor,
             desktopSize: desktop
         ))
-        guard case let .touch(.began, initial) = began else {
+        guard case let .touch(.began, initial, beganDesktop) = began else {
             return XCTFail("Expected touch begin")
         }
+        XCTAssertEqual(beganDesktop, desktop)
         XCTAssertEqual(initial.map(\.id), [0, 1])
         XCTAssertNotEqual(initial[0].position, initial[1].position)
 
@@ -202,9 +203,10 @@ final class TrackpadApplicationGestureTests: XCTestCase {
             anchor: nil,
             desktopSize: nil
         ))
-        guard case let .touch(.changed, expanded) = changed else {
+        guard case let .touch(.changed, expanded, changedDesktop) = changed else {
             return XCTFail("Expected touch update")
         }
+        XCTAssertEqual(changedDesktop, desktop)
         XCTAssertGreaterThan(
             Int(expanded[1].position.x) - Int(expanded[0].position.x),
             Int(initial[1].position.x) - Int(initial[0].position.x)
@@ -218,15 +220,16 @@ final class TrackpadApplicationGestureTests: XCTestCase {
             anchor: nil,
             desktopSize: nil
         ))
-        guard case let .touch(.ended, final) = ended else {
+        guard case let .touch(.ended, final, endedDesktop) = ended else {
             return XCTFail("Expected touch end")
         }
+        XCTAssertEqual(endedDesktop, desktop)
         XCTAssertEqual(final, expanded)
         XCTAssertFalse(synthesizer.isActive)
     }
 
     func testMagnifyAndRotationShareOneLifecycleUntilBothEnd() throws {
-        var synthesizer = RDPEIApplicationGestureSynthesizer()
+        var synthesizer = ToolsTouchGestureSynthesizer()
         let desktop = RemoteDesktopSize(width: 1600, height: 1000)!
         let anchor = RemotePointerPosition(x: 800, y: 500)
 
@@ -269,14 +272,14 @@ final class TrackpadApplicationGestureTests: XCTestCase {
             anchor: nil,
             desktopSize: nil
         ))
-        guard case .touch(.ended, _) = ended else {
+        guard case .touch(.ended, _, _) = ended else {
             return XCTFail("Expected the shared touch sequence to end")
         }
         XCTAssertFalse(synthesizer.isActive)
     }
 
     func testCancellationUsesLastEmittedContactsAndClearsState() throws {
-        var synthesizer = RDPEIApplicationGestureSynthesizer()
+        var synthesizer = ToolsTouchGestureSynthesizer()
         let began = try XCTUnwrap(synthesizer.routeMagnify(
             phase: .began,
             magnification: 0,
@@ -285,18 +288,21 @@ final class TrackpadApplicationGestureTests: XCTestCase {
             anchor: RemotePointerPosition(x: 500, y: 400),
             desktopSize: RemoteDesktopSize(width: 1000, height: 800)
         ))
-        guard case let .touch(.began, contacts) = began else {
+        guard case let .touch(.began, contacts, desktop) = began else {
             return XCTFail("Expected touch begin")
         }
 
         let cancelled = try XCTUnwrap(synthesizer.cancel())
-        XCTAssertEqual(cancelled, .touch(phase: .cancelled, contacts: contacts))
+        XCTAssertEqual(
+            cancelled,
+            .touch(phase: .cancelled, contacts: contacts, desktopSize: desktop)
+        )
         XCTAssertFalse(synthesizer.isActive)
         XCTAssertNil(synthesizer.cancel())
     }
 
     func testNonFiniteUpdateCancelsRatherThanLeavingContactsActive() throws {
-        var synthesizer = RDPEIApplicationGestureSynthesizer()
+        var synthesizer = ToolsTouchGestureSynthesizer()
         XCTAssertNotNil(synthesizer.routeMagnify(
             phase: .began,
             magnification: 0,
@@ -314,7 +320,7 @@ final class TrackpadApplicationGestureTests: XCTestCase {
             anchor: nil,
             desktopSize: nil
         ))
-        guard case .touch(.cancelled, _) = result else {
+        guard case .touch(.cancelled, _, _) = result else {
             return XCTFail("Expected cancellation")
         }
         XCTAssertFalse(synthesizer.isActive)

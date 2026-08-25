@@ -1,10 +1,20 @@
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 mod protocol;
+#[cfg(target_os = "windows")]
+mod tray;
 
 use std::env;
 #[cfg(target_os = "windows")]
 use std::ffi::{CString, c_char, c_void};
+#[cfg(target_os = "windows")]
+use std::io::Write;
+#[cfg(target_os = "windows")]
+use std::path::PathBuf;
 use std::process::ExitCode;
+#[cfg(target_os = "windows")]
+use std::process::{Child, ChildStdin, Command, Stdio};
 #[cfg(target_os = "windows")]
 use std::ptr;
 #[cfg(target_os = "windows")]
@@ -15,8 +25,9 @@ use std::time::Duration;
 use protocol::CHANNEL_NAME;
 #[cfg(target_os = "windows")]
 use protocol::{
-    CHANNEL_PDU_BYTES, MAX_CONTACTS, MAX_MESSAGE_BYTES, SUPPORTED_CAPABILITIES,
-    decode_channel_chunk, decode_hello_ack, encode_hello,
+    CAPABILITY_TOUCH_INJECTION, CHANNEL_PDU_BYTES, MAX_CONTACTS, MAX_MESSAGE_BYTES,
+    SUPPORTED_CAPABILITIES, decode_channel_chunk, decode_hello_ack, decode_touch_frame,
+    encode_hello,
 };
 
 const PRODUCT_NAME: &str = "Farframe Tools Agent";
@@ -30,6 +41,16 @@ const WTS_CHANNEL_OPTION_DYNAMIC_PRI_HIGH: u32 = 0x0000_0004;
 const ERROR_TIMEOUT: u32 = 1460;
 #[cfg(target_os = "windows")]
 const ERROR_IO_INCOMPLETE: u32 = 996;
+#[cfg(target_os = "windows")]
+const ERROR_ALREADY_EXISTS: u32 = 183;
+#[cfg(target_os = "windows")]
+const EVENT_MODIFY_STATE: u32 = 0x0002;
+#[cfg(target_os = "windows")]
+const SYNCHRONIZE: u32 = 0x0010_0000;
+#[cfg(target_os = "windows")]
+const WAIT_OBJECT_0: u32 = 0;
+#[cfg(target_os = "windows")]
+const STOP_EVENT_NAME: &str = "Local\\FarframeToolsAgentStop-v1";
 
 #[cfg(target_os = "windows")]
 #[link(name = "Wtsapi32")]
@@ -54,11 +75,171 @@ unsafe extern "system" {
 #[cfg(target_os = "windows")]
 #[link(name = "Kernel32")]
 unsafe extern "system" {
+    fn CloseHandle(handle: *mut c_void) -> i32;
+    fn CreateEventW(
+        event_attributes: *const c_void,
+        manual_reset: i32,
+        initial_state: i32,
+        name: *const u16,
+    ) -> *mut c_void;
     fn GetLastError() -> u32;
+    fn OpenEventW(desired_access: u32, inherit_handle: i32, name: *const u16) -> *mut c_void;
+    fn SetEvent(event: *mut c_void) -> i32;
+    fn WaitForSingleObject(handle: *mut c_void, milliseconds: u32) -> u32;
 }
 
 #[cfg(target_os = "windows")]
 struct Channel(*mut c_void);
+
+#[cfg(target_os = "windows")]
+struct StopEvent(*mut c_void);
+
+#[cfg(target_os = "windows")]
+impl StopEvent {
+    fn name() -> Vec<u16> {
+        STOP_EVENT_NAME.encode_utf16().chain(Some(0)).collect()
+    }
+
+    fn create() -> Result<Self, String> {
+        let name = Self::name();
+        let handle = unsafe { CreateEventW(ptr::null(), 1, 0, name.as_ptr()) };
+        if handle.is_null() {
+            return Err(format!("stop-event-create-error-{}", unsafe {
+                GetLastError()
+            }));
+        }
+        if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+            unsafe { CloseHandle(handle) };
+            return Err("agent-already-running".to_owned());
+        }
+        Ok(Self(handle))
+    }
+
+    fn request_existing() -> Result<(), String> {
+        let name = Self::name();
+        let handle = unsafe { OpenEventW(EVENT_MODIFY_STATE, 0, name.as_ptr()) };
+        if handle.is_null() {
+            return Ok(());
+        }
+        if unsafe { SetEvent(handle) } == 0 {
+            let error = unsafe { GetLastError() };
+            unsafe { CloseHandle(handle) };
+            return Err(format!("stop-event-signal-error-{error}"));
+        }
+        unsafe { CloseHandle(handle) };
+        Ok(())
+    }
+
+    fn signal_existing() -> Result<(), String> {
+        Self::request_existing()?;
+        let name = Self::name();
+        for _ in 0..140 {
+            let existing = unsafe { OpenEventW(SYNCHRONIZE, 0, name.as_ptr()) };
+            if existing.is_null() {
+                return Ok(());
+            }
+            unsafe { CloseHandle(existing) };
+            thread::sleep(Duration::from_millis(50));
+        }
+        Err("agent-stop-timeout".to_owned())
+    }
+
+    fn is_signaled(&self) -> bool {
+        (unsafe { WaitForSingleObject(self.0, 0) }) == WAIT_OBJECT_0
+    }
+
+    fn existing_is_signaled() -> bool {
+        let name = Self::name();
+        let handle = unsafe { OpenEventW(SYNCHRONIZE, 0, name.as_ptr()) };
+        if handle.is_null() {
+            return true;
+        }
+        let signaled = (unsafe { WaitForSingleObject(handle, 0) }) == WAIT_OBJECT_0;
+        unsafe { CloseHandle(handle) };
+        signaled
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn request_agent_stop() -> Result<(), String> {
+    StopEvent::request_existing()
+}
+
+#[cfg(target_os = "windows")]
+fn agent_stop_requested() -> bool {
+    StopEvent::existing_is_signaled()
+}
+
+#[cfg(target_os = "windows")]
+impl Drop for StopEvent {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { CloseHandle(self.0) };
+            self.0 = ptr::null_mut();
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+struct TouchpadClient {
+    child: Child,
+    input: Option<ChildStdin>,
+}
+
+#[cfg(target_os = "windows")]
+impl TouchpadClient {
+    fn launch() -> Result<Self, String> {
+        let executable = env::current_exe().map_err(|_| "client-path-unavailable")?;
+        let directory = executable.parent().ok_or("client-directory-unavailable")?;
+        let path: PathBuf = directory.join("farframe-tools-touchpad-client.exe");
+        let mut child = Command::new(path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|error| {
+                format!("client-launch-error-{}", error.raw_os_error().unwrap_or(0))
+            })?;
+        let input = child.stdin.take().ok_or("client-stdin-unavailable")?;
+        Ok(Self {
+            child,
+            input: Some(input),
+        })
+    }
+
+    fn send(&mut self, message: &[u8]) -> Result<(), String> {
+        let _ = decode_touch_frame(message).map_err(str::to_owned)?;
+        if let Some(status) = self.child.try_wait().map_err(|_| "client-status-error")? {
+            return Err(format!("client-exited-{}", status.code().unwrap_or(-1)));
+        }
+        let length = u32::try_from(message.len()).map_err(|_| "client-message-too-large")?;
+        let input = self.input.as_mut().ok_or("client-stdin-closed")?;
+        input
+            .write_all(&length.to_le_bytes())
+            .map_err(|_| "client-write-error")?;
+        input.write_all(message).map_err(|_| "client-write-error")?;
+        input.flush().map_err(|_| "client-write-error".to_owned())
+    }
+}
+
+#[cfg(target_os = "windows")]
+impl Drop for TouchpadClient {
+    fn drop(&mut self) {
+        self.input.take();
+        for _ in 0..50 {
+            if self.child.try_wait().ok().flatten().is_some() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        if self.child.try_wait().ok().flatten().is_none() {
+            // The stdin EOF path normally releases contacts and destroys the
+            // synthetic device. Forced termination is only the bounded fallback.
+            let _ = self.child.kill();
+        }
+        let _ = self.child.wait();
+    }
+}
 
 #[cfg(target_os = "windows")]
 impl Channel {
@@ -192,7 +373,7 @@ fn parsed_version() -> (u16, u16, u16) {
 }
 
 #[cfg(target_os = "windows")]
-fn serve_once() -> Result<(), String> {
+fn serve_once(stop_event: &StopEvent) -> Result<(), String> {
     let channel = Channel::open().map_err(|error| format!("open-error-{error}"))?;
     let hello = encode_hello(parsed_version(), SUPPORTED_CAPABILITIES, MAX_CONTACTS);
     channel
@@ -207,10 +388,17 @@ fn serve_once() -> Result<(), String> {
         "state=ready protocol=1.0 capabilities={}",
         ack.accepted_capabilities
     );
+    if ack.accepted_capabilities & CAPABILITY_TOUCH_INJECTION == 0 {
+        return Err("touch-injection-capability-rejected".to_owned());
+    }
+    let mut touchpad = TouchpadClient::launch()?;
     loop {
+        if stop_event.is_signaled() {
+            return Ok(());
+        }
         match channel.read(1_000) {
             Ok(None) => {}
-            Ok(Some(_)) => return Err("unexpected-message".to_owned()),
+            Ok(Some(message)) => touchpad.send(&message)?,
             Err(error) => return Err(format!("channel-closed-{error}")),
         }
     }
@@ -218,12 +406,28 @@ fn serve_once() -> Result<(), String> {
 
 #[cfg(target_os = "windows")]
 fn run_agent() -> ExitCode {
+    let stop_event = match StopEvent::create() {
+        Ok(event) => event,
+        Err(error) => {
+            eprintln!("Farframe Tools could not start: {error}");
+            return ExitCode::from(1);
+        }
+    };
+    if let Err(error) = tray::start() {
+        eprintln!("Farframe Tools could not start its tray icon: {error}");
+        return ExitCode::from(1);
+    }
     loop {
-        match serve_once() {
-            Ok(()) => unreachable!("the channel loop only exits on an error"),
+        match serve_once(&stop_event) {
+            Ok(()) => return ExitCode::SUCCESS,
             Err(error) => eprintln!("Farframe Tools channel unavailable: {error}"),
         }
-        thread::sleep(Duration::from_secs(1));
+        for _ in 0..10 {
+            if stop_event.is_signaled() {
+                return ExitCode::SUCCESS;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
     }
 }
 
@@ -249,8 +453,18 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("run") => run_agent(),
+        #[cfg(target_os = "windows")]
+        None => run_agent(),
+        #[cfg(target_os = "windows")]
+        Some("stop") => match StopEvent::signal_existing() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("Farframe Tools could not stop: {error}");
+                ExitCode::from(1)
+            }
+        },
         _ => {
-            eprintln!("usage: farframe-tools-agent.exe [--version|status|run]");
+            eprintln!("usage: farframe-tools-agent.exe [--version|status|run|stop]");
             ExitCode::from(2)
         }
     }

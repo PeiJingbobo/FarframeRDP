@@ -121,7 +121,7 @@ final class RemoteCanvasView: NSView, NSGestureRecognizerDelegate {
     private var pointerTrackingArea: NSTrackingArea?
     private var verticalWheelRemainder: CGFloat = 0
     private var horizontalWheelRemainder: CGFloat = 0
-    private var applicationGestureSynthesizer = RDPEIApplicationGestureSynthesizer()
+    private var applicationGestureSynthesizer = ToolsTouchGestureSynthesizer()
     private var applicationGestureArbiter = TrackpadApplicationGestureArbiter()
     private lazy var magnificationGestureRecognizer = NSMagnificationGestureRecognizer(
         target: self,
@@ -148,9 +148,9 @@ final class RemoteCanvasView: NSView, NSGestureRecognizerDelegate {
             updateEnhancedCaptureScope()
         }
     }
-    var rdpeiTouchReady = false {
+    var toolsTouchReady = false {
         didSet {
-            if !rdpeiTouchReady {
+            if !toolsTouchReady {
                 cancelApplicationGesture(resetArbitration: true)
             }
         }
@@ -465,7 +465,7 @@ final class RemoteCanvasView: NSView, NSGestureRecognizerDelegate {
     }
 
     func routeApplicationGesture(
-        component: RDPEIApplicationGestureComponent,
+        component: ToolsTouchGestureComponent,
         phase: TrackpadGesturePhase,
         magnification: CGFloat,
         rotationDegrees: CGFloat,
@@ -481,7 +481,7 @@ final class RemoteCanvasView: NSView, NSGestureRecognizerDelegate {
         guard trackpadApplicationGestureConfiguration.enabled,
               component != .rotate || trackpadApplicationGestureConfiguration.rotationEnabled,
               sessionIsConnected,
-              rdpeiTouchReady,
+              toolsTouchReady,
               NSApp.isActive,
               window?.firstResponder === self else {
             cancelApplicationGesture(resetArbitration: true)

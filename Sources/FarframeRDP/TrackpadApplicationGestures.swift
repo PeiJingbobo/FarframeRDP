@@ -41,7 +41,7 @@ enum TrackpadGesturePhase: Equatable, Sendable {
     }
 }
 
-enum RDPEIApplicationGestureComponent: Hashable, Sendable {
+enum ToolsTouchGestureComponent: Hashable, Sendable {
     case magnify
     case rotate
 }
@@ -73,7 +73,7 @@ enum TrackpadDirectScrollPhase: Equatable, Sendable {
 
 struct TrackpadApplicationGestureArbiter: Sendable {
     private(set) var directScrollIsActive = false
-    private var blockedComponents: Set<RDPEIApplicationGestureComponent> = []
+    private var blockedComponents: Set<ToolsTouchGestureComponent> = []
 
     mutating func shouldRouteScroll(
         phase: TrackpadDirectScrollPhase,
@@ -91,7 +91,7 @@ struct TrackpadApplicationGestureArbiter: Sendable {
     }
 
     mutating func shouldRouteApplicationGesture(
-        component: RDPEIApplicationGestureComponent,
+        component: ToolsTouchGestureComponent,
         phase: TrackpadGesturePhase
     ) -> Bool {
         if phase == .began, directScrollIsActive {
@@ -116,7 +116,7 @@ struct TrackpadApplicationGestureArbiter: Sendable {
     }
 }
 
-struct RDPEIApplicationGestureSynthesizer: Sendable {
+struct ToolsTouchGestureSynthesizer: Sendable {
     static let minimumUpdateInterval: TimeInterval = 0.02
     static let outwardMagnificationGain: CGFloat = 2
     static let inwardMagnificationGain: CGFloat = 3
@@ -129,7 +129,7 @@ struct RDPEIApplicationGestureSynthesizer: Sendable {
         let initialHalfSpan: CGFloat
         var scale: CGFloat
         var rotationRadians: CGFloat
-        var activeComponents: Set<RDPEIApplicationGestureComponent>
+        var activeComponents: Set<ToolsTouchGestureComponent>
         var lastEmissionTimestamp: TimeInterval
         var contacts: [RemoteTouchContact]
         var lastEmittedContacts: [RemoteTouchContact]
@@ -139,7 +139,7 @@ struct RDPEIApplicationGestureSynthesizer: Sendable {
 
     var isActive: Bool { active != nil }
 
-    func isComponentActive(_ component: RDPEIApplicationGestureComponent) -> Bool {
+    func isComponentActive(_ component: ToolsTouchGestureComponent) -> Bool {
         active?.activeComponents.contains(component) == true
     }
 
@@ -185,11 +185,15 @@ struct RDPEIApplicationGestureSynthesizer: Sendable {
     mutating func cancel() -> RemoteInputCommand? {
         guard let sequence = active else { return nil }
         active = nil
-        return .touch(phase: .cancelled, contacts: sequence.lastEmittedContacts)
+        return .touch(
+            phase: .cancelled,
+            contacts: sequence.lastEmittedContacts,
+            desktopSize: sequence.desktopSize
+        )
     }
 
     private mutating func route(
-        component: RDPEIApplicationGestureComponent,
+        component: ToolsTouchGestureComponent,
         phase: TrackpadGesturePhase,
         magnification: CGFloat,
         rotationDegrees: CGFloat,
@@ -233,7 +237,7 @@ struct RDPEIApplicationGestureSynthesizer: Sendable {
                 contacts: contacts,
                 lastEmittedContacts: contacts
             )
-            return .touch(phase: .began, contacts: contacts)
+            return .touch(phase: .began, contacts: contacts, desktopSize: desktopSize)
         case .changed:
             guard var sequence = active,
                   sequence.activeComponents.contains(component) else { return nil }
@@ -269,7 +273,11 @@ struct RDPEIApplicationGestureSynthesizer: Sendable {
             sequence.lastEmissionTimestamp = timestamp
             sequence.lastEmittedContacts = sequence.contacts
             active = sequence
-            return .touch(phase: .changed, contacts: sequence.contacts)
+            return .touch(
+                phase: .changed,
+                contacts: sequence.contacts,
+                desktopSize: sequence.desktopSize
+            )
         case .ended:
             guard var sequence = active,
                   sequence.activeComponents.remove(component) != nil else { return nil }
@@ -278,7 +286,11 @@ struct RDPEIApplicationGestureSynthesizer: Sendable {
                 return nil
             }
             active = nil
-            return .touch(phase: .ended, contacts: sequence.lastEmittedContacts)
+            return .touch(
+                phase: .ended,
+                contacts: sequence.lastEmittedContacts,
+                desktopSize: sequence.desktopSize
+            )
         case .cancelled:
             return cancel()
         }

@@ -273,8 +273,8 @@ private struct TrackpadSynchronizationModifier: ViewModifier {
                         sessionIsConnected: manager.sessionIsConnected
                     )
             }
-            .onChange(of: coordinator.rdpeiTouchIsUsable) { _, ready in
-                manager.rdpeiTouchReady = ready
+            .onChange(of: coordinator.toolsTouchIsUsable) { _, ready in
+                manager.toolsTouchReady = ready
             }
     }
 }
@@ -634,7 +634,7 @@ struct ConnectionLibraryView: View {
         remoteWindowManager.shortcutPolicies = shortcutSettings.policies
         remoteWindowManager.trackpadApplicationGestureConfiguration =
             trackpadSettings.configuration
-        remoteWindowManager.rdpeiTouchReady = sessionCoordinator.rdpeiTouchIsUsable
+        remoteWindowManager.toolsTouchReady = sessionCoordinator.toolsTouchIsUsable
         remoteWindowManager.enhancedCaptureEnabled = enhancedShortcutCapture
         remoteWindowManager.enhancedCapturePermissionGranted = enhancedCapturePermission.canUseEnhancedCapture
         remoteWindowManager.onWindowClosed = {
@@ -750,6 +750,7 @@ struct ConnectionLibraryView: View {
         }
         sessionCoordinator.onToolsConnectionStateChange = { state in
             remoteWindowManager.toolsConnectionState = state
+            remoteWindowManager.toolsTouchReady = sessionCoordinator.toolsTouchIsUsable
         }
         sessionCoordinator.onDynamicResolutionReady = {
             remoteWindowManager.displayControlDidBecomeReady()
@@ -877,7 +878,9 @@ struct ConnectionLibraryView: View {
                 sessionCoordinator.localClipboardContentProvider = nil
             }
             var channelOptions = result.draft.channelOptions
-            channelOptions.rdpeiTouch = trackpadSettings.configuration.enabled
+            // Tools owns application-gesture touch injection. Never request
+            // RDPEI as a silent fallback when Tools is absent.
+            channelOptions.rdpeiTouch = false
             sessionCoordinator.connect(
                 endpoint: result.endpoint,
                 password: password,

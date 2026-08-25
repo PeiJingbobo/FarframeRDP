@@ -608,6 +608,44 @@ FFRResult FFRSessionSendTouchContacts(FFRSession *session,
     return FFREnqueueInput(session, &event, 1U, false);
 }
 
+FFRResult FFRSessionSendToolsTouchContacts(FFRSession *session,
+                                           FFRTouchPhase phase,
+                                           uint16_t desktopWidth,
+                                           uint16_t desktopHeight,
+                                           const FFRTouchContact *contacts,
+                                           size_t count)
+{
+    if (session == NULL || contacts == NULL || count == 0U || count > 2U ||
+        desktopWidth == 0U || desktopHeight == 0U ||
+        phase < FFR_TOUCH_PHASE_BEGIN || phase > FFR_TOUCH_PHASE_CANCEL) {
+        return FFR_RESULT_INVALID_ARGUMENT;
+    }
+    if (!atomic_load_explicit(&session->toolsReady, memory_order_acquire) ||
+        (atomic_load_explicit(&session->toolsCapabilities, memory_order_acquire) &
+         FFR_TOOLS_CAPABILITY_TOUCH_INJECTION) == 0U) {
+        return FFR_RESULT_INVALID_STATE;
+    }
+    bool seen[FFR_MAX_TOUCH_CONTACTS] = { false };
+    FFRQueuedInput event = {
+        .type = FFR_QUEUED_INPUT_TOOLS_TOUCH,
+        .touchPhase = phase,
+        .touchContactCount = count,
+        .touchGeneration = atomic_load_explicit(
+            &session->toolsGeneration, memory_order_acquire),
+        .touchDesktopWidth = desktopWidth,
+        .touchDesktopHeight = desktopHeight,
+    };
+    for (size_t index = 0U; index < count; index += 1U) {
+        if (contacts[index].id >= FFR_MAX_TOUCH_CONTACTS || seen[contacts[index].id] ||
+            contacts[index].x >= desktopWidth || contacts[index].y >= desktopHeight) {
+            return FFR_RESULT_INVALID_ARGUMENT;
+        }
+        seen[contacts[index].id] = true;
+        event.touchContacts[index] = contacts[index];
+    }
+    return FFREnqueueInput(session, &event, 1U, false);
+}
+
 FFRResult FFRSessionSynchronizeLocks(FFRSession *session,
                                      bool capsLock,
                                      bool numLock,
@@ -1068,6 +1106,7 @@ void FFRReleasePressedInputOnOwnerThread(FFRSession *session)
         return;
     }
     FFRReleaseActiveTouchesOnOwnerThread(session);
+    FFRToolsReleaseTouches(session);
     if (session->instance == NULL ||
         session->instance->context == NULL || session->instance->context->input == NULL) {
         return;
@@ -1251,9 +1290,14 @@ static bool FFRProcessInputEvent(FFRSession *session, const FFRQueuedInput *even
     case FFR_QUEUED_INPUT_CANCEL_TOUCHES:
         FFRReleaseActiveTouchesOnOwnerThread(session);
         return true;
+    case FFR_QUEUED_INPUT_TOOLS_TOUCH:
+        return FFRToolsSendTouchFrame(session, event);
     case FFR_QUEUED_INPUT_RESIZE:
         FFRReleaseActiveTouchesOnOwnerThread(session);
+        FFRToolsReleaseTouches(session);
         (void)atomic_fetch_add_explicit(&session->rdpeiGeneration, 1U,
+                                        memory_order_acq_rel);
+        (void)atomic_fetch_add_explicit(&session->toolsGeneration, 1U,
                                         memory_order_acq_rel);
         memcpy(session->pendingMonitorLayout, event->monitors,
                event->monitorCount * sizeof(FFRMonitorLayout));
@@ -1573,14 +1617,19 @@ FFRResult FFRSessionConfigure(FFRSession *session,
     atomic_store_explicit(&session->rdpeiReady, false, memory_order_release);
     atomic_store_explicit(&session->rdpeiSuspended, false, memory_order_release);
     atomic_store_explicit(&session->rdpeiQuarantined, false, memory_order_release);
+    session->toolsChannelCallback = NULL;
+    atomic_store_explicit(&session->toolsReady, false, memory_order_release);
+    atomic_store_explicit(&session->toolsCapabilities, 0U, memory_order_release);
+    atomic_store_explicit(&session->toolsGeneration, 1U, memory_order_release);
+    session->toolsTouchActive = false;
+    session->toolsLastTouchContactCount = 0U;
+    session->toolsLastTouchDesktopWidth = 0U;
+    session->toolsLastTouchDesktopHeight = 0U;
     atomic_store_explicit(&session->rdpeiGeneration, 0U, memory_order_release);
     memset(session->activeTouchContacts, 0, sizeof(session->activeTouchContacts));
     for (size_t index = 0U; index < FFR_MAX_TOUCH_CONTACTS; index += 1U) {
         session->nativeTouchContactIds[index] = -1;
     }
-    session->toolsChannelCallback = NULL;
-    session->toolsReady = false;
-    session->toolsCapabilities = 0U;
     session->hasPendingResize = false;
     session->pendingResizeWidth = 0U;
     session->pendingResizeHeight = 0U;
