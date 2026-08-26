@@ -6,6 +6,7 @@ import SwiftUI
 enum ApplicationPreferenceKeys {
     static let automaticHostStatusChecks = "automaticHostStatusChecks"
     static let enhancedShortcutCapture = "enhancedShortcutCapture"
+    static let immersiveFullScreen = "immersiveFullScreen"
 }
 
 enum SettingsDestination: String, CaseIterable, Identifiable {
@@ -57,9 +58,11 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
 }
 
 enum SettingsLayout {
-    static let sidebarWidth: CGFloat = 220
+    static let minimumSidebarWidth: CGFloat = 220
+    static let idealSidebarWidth: CGFloat = 250
+    static let maximumSidebarWidth: CGFloat = 320
     static let minimumContentWidth: CGFloat = 600
-    static let minimumHeight: CGFloat = 620
+    static let minimumHeight: CGFloat = 680
 }
 
 struct SettingsView: View {
@@ -69,6 +72,7 @@ struct SettingsView: View {
     @EnvironmentObject private var enhancedCapturePermission: EnhancedCapturePermissionModel
     @AppStorage(ApplicationPreferenceKeys.automaticHostStatusChecks) private var automaticHostStatusChecks = true
     @AppStorage(ApplicationPreferenceKeys.enhancedShortcutCapture) private var enhancedShortcutCapture = false
+    @AppStorage(ApplicationPreferenceKeys.immersiveFullScreen) private var immersiveFullScreen = true
     @State private var selection: SettingsDestination = .general
     @State private var showingClearConfirmation = false
     @State private var clearResultMessage: String?
@@ -76,23 +80,34 @@ struct SettingsView: View {
     @State private var toolsInstallerPackages: [ToolsInstallerPackage] = []
 
     var body: some View {
-        HStack(spacing: 0) {
+        NavigationSplitView {
             sidebar
+                .navigationSplitViewColumnWidth(
+                    min: SettingsLayout.minimumSidebarWidth,
+                    ideal: SettingsLayout.idealSidebarWidth,
+                    max: SettingsLayout.maximumSidebarWidth
+                )
+        } detail: {
+            ZStack {
+                FarframeWindowBackground()
 
-            Divider()
-
-            VStack(spacing: 0) {
-                settingsHeader
-                Divider()
-                selectedSettings
+                VStack(spacing: 0) {
+                    settingsHeader
+                    selectedSettings
+                }
+                .frame(minWidth: SettingsLayout.minimumContentWidth)
             }
-            .frame(minWidth: SettingsLayout.minimumContentWidth)
         }
+        .navigationTitle("设置")
+        .toolbarBackground(.hidden, for: .windowToolbar)
+        .farframeWindowChrome()
         .frame(
-            minWidth: SettingsLayout.sidebarWidth + SettingsLayout.minimumContentWidth,
+            minWidth: SettingsLayout.idealSidebarWidth
+                + SettingsLayout.minimumContentWidth
+                + 20,
             idealWidth: 900,
             minHeight: SettingsLayout.minimumHeight,
-            idealHeight: 700
+            idealHeight: 720
         )
         .confirmationDialog(
             "清除全部本地数据？",
@@ -123,45 +138,39 @@ struct SettingsView: View {
     }
 
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("设置")
-                .font(.title2.weight(.semibold))
-                .padding(.horizontal, 16)
-                .padding(.top, 18)
-                .padding(.bottom, 4)
+        List(SettingsDestination.allCases, selection: $selection) { destination in
+            HStack(spacing: 10) {
+                Image(systemName: destination.systemImage)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 26, height: 26)
+                    .background(
+                        Color.accentColor.gradient,
+                        in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    )
 
-            List(SettingsDestination.allCases, selection: $selection) { destination in
-                Label(destination.title, systemImage: destination.systemImage)
-                    .tag(destination)
-                    .accessibilityIdentifier("settings.sidebar.\(destination.rawValue)")
+                Text(destination.title)
+                    .fontWeight(.medium)
             }
-            .listStyle(.sidebar)
-            .scrollContentBackground(.hidden)
+            .tag(destination)
+            .accessibilityIdentifier("settings.sidebar.\(destination.rawValue)")
         }
-        .frame(width: SettingsLayout.sidebarWidth)
+        .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
         .background(.ultraThinMaterial)
         .accessibilityIdentifier("settings.sidebar")
     }
 
     private var settingsHeader: some View {
-        HStack(spacing: 14) {
-            Image(systemName: selection.systemImage)
-                .font(.system(size: 24, weight: .medium))
-                .foregroundStyle(.white)
-                .frame(width: 48, height: 48)
-                .background(Color.accentColor.gradient, in: RoundedRectangle(cornerRadius: 11))
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(selection.title)
-                    .font(.title2.weight(.semibold))
-                Text(selection.summary)
-                    .foregroundStyle(.secondary)
-            }
-
+        HStack {
+            Text(selection.title)
+                .font(.title2.weight(.semibold))
             Spacer()
         }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 24)
         .padding(.horizontal, 28)
-        .padding(.vertical, 20)
+        .padding(.bottom, 10)
     }
 
     @ViewBuilder
@@ -183,6 +192,14 @@ struct SettingsView: View {
             Section("应用") {
                 LabeledContent("应用", value: "Farframe RDP")
                 LabeledContent("凭据服务", value: AppEnvironment.keychainService)
+            }
+
+            Section("远程会话") {
+                Toggle("沉浸式全屏", isOn: $immersiveFullScreen)
+
+                Text("全屏时完全隐藏 macOS 菜单栏和程序坞；移动指针到屏幕顶部只显示 Farframe 工具栏。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section {

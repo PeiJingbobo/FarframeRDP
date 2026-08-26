@@ -5,6 +5,13 @@ import SwiftUI
 
 final class FarframeApplicationDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    func applicationShouldHandleReopen(
+        _ sender: NSApplication,
+        hasVisibleWindows: Bool
+    ) -> Bool {
         true
     }
 }
@@ -44,6 +51,15 @@ struct FarframeRDPApp: App {
         }
         .modelContainer(modelContainer)
         .defaultSize(width: 980, height: 680)
+        .commands {
+            FarframeApplicationCommands()
+        }
+
+        Window("关于 Farframe RDP", id: FarframeWindowID.about) {
+            AboutView()
+        }
+        .windowResizability(.contentSize)
+        .defaultPosition(.center)
 
         Settings {
             SettingsView()
@@ -52,5 +68,6 @@ struct FarframeRDPApp: App {
                 .environmentObject(enhancedCapturePermission)
         }
         .modelContainer(modelContainer)
+        .defaultSize(width: 920, height: 720)
     }
 }

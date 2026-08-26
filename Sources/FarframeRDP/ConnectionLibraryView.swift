@@ -289,6 +289,66 @@ private struct PendingConnection {
 }
 
 @MainActor
+final class MainWindowVisibilityController: ObservableObject {
+    private(set) weak var window: NSWindow?
+    private(set) var isHiddenForRemoteSession = false
+
+    func attach(window: NSWindow) {
+        self.window = window
+        if isHiddenForRemoteSession {
+            window.orderOut(nil)
+        }
+    }
+
+    func hideForRemoteSession() {
+        isHiddenForRemoteSession = true
+        window?.orderOut(nil)
+    }
+
+    func restoreAfterRemoteSession() {
+        guard isHiddenForRemoteSession else { return }
+        isHiddenForRemoteSession = false
+        window?.makeKeyAndOrderFront(nil)
+    }
+}
+
+private struct MainWindowReader: NSViewRepresentable {
+    @ObservedObject var controller: MainWindowVisibilityController
+
+    func makeNSView(context: Context) -> MainWindowReaderView {
+        MainWindowReaderView(controller: controller)
+    }
+
+    func updateNSView(_ nsView: MainWindowReaderView, context: Context) {
+        nsView.controller = controller
+        if let window = nsView.window {
+            controller.attach(window: window)
+        }
+    }
+}
+
+private final class MainWindowReaderView: NSView {
+    weak var controller: MainWindowVisibilityController?
+
+    init(controller: MainWindowVisibilityController) {
+        self.controller = controller
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let window {
+            controller?.attach(window: window)
+        }
+    }
+}
+
+@MainActor
 struct ConnectionLibraryView: View {
     @Environment(\.modelContext) private var modelContext
     @EnvironmentObject private var shortcutSettings: ShortcutSettingsStore
@@ -302,9 +362,11 @@ struct ConnectionLibraryView: View {
     @StateObject private var clipboardConfirmationPresenter =
         ClipboardFileTransferConfirmationPresenter()
     @StateObject private var libraryController: ProfileLibraryController
+    @StateObject private var mainWindowVisibility = MainWindowVisibilityController()
 
     @AppStorage(ApplicationPreferenceKeys.automaticHostStatusChecks) private var automaticHostStatusChecks = true
     @AppStorage(ApplicationPreferenceKeys.enhancedShortcutCapture) private var enhancedShortcutCapture = false
+    @AppStorage(ApplicationPreferenceKeys.immersiveFullScreen) private var immersiveFullScreen = true
     @State private var selectedProfileID: UUID?
     @State private var activeProfileID: UUID?
     @State private var editorRequest: ProfileEditorRequest?
@@ -320,6 +382,7 @@ struct ConnectionLibraryView: View {
 
     var body: some View {
         libraryNavigation
+        .background(MainWindowReader(controller: mainWindowVisibility))
         .sheet(item: $editorRequest, content: editorSheet)
         .sheet(item: $credentialRequest, content: credentialSheet)
         .alert(item: $notice) { notice in
@@ -379,6 +442,9 @@ struct ConnectionLibraryView: View {
         }
         .onChange(of: shortcutSettings.policies) { _, policies in
             remoteWindowManager.shortcutPolicies = policies
+        }
+        .onChange(of: immersiveFullScreen) { _, enabled in
+            remoteWindowManager.immersiveFullScreenEnabled = enabled
         }
         .modifier(EnhancedCaptureSynchronizationModifier(
             permission: enhancedCapturePermission,
@@ -441,6 +507,8 @@ struct ConnectionLibraryView: View {
             }
         }
         .navigationTitle("Farframe RDP")
+        .toolbarBackground(.hidden, for: .windowToolbar)
+        .farframeWindowChrome()
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
@@ -637,8 +705,13 @@ struct ConnectionLibraryView: View {
         remoteWindowManager.toolsTouchReady = sessionCoordinator.toolsTouchIsUsable
         remoteWindowManager.enhancedCaptureEnabled = enhancedShortcutCapture
         remoteWindowManager.enhancedCapturePermissionGranted = enhancedCapturePermission.canUseEnhancedCapture
+        remoteWindowManager.immersiveFullScreenEnabled = immersiveFullScreen
         remoteWindowManager.onWindowClosed = {
+            mainWindowVisibility.restoreAfterRemoteSession()
             sessionCoordinator.cancel()
+        }
+        remoteWindowManager.onDisconnectRequested = {
+            cancelConnection()
         }
         remoteWindowManager.onInput = { command in
             sessionCoordinator.sendInput(command)
@@ -772,6 +845,7 @@ struct ConnectionLibraryView: View {
     private func tearDownSession() {
         clipboardConfirmationPresenter.cancel()
         remoteWindowManager.onWindowClosed = nil
+        remoteWindowManager.onDisconnectRequested = nil
         remoteWindowManager.onInput = nil
         remoteWindowManager.onViewportResize = nil
         remoteWindowManager.onViewportLayout = nil
@@ -907,15 +981,20 @@ struct ConnectionLibraryView: View {
         switch phase {
         case .connected:
             remoteWindowManager.openRemoteWindow()
+            mainWindowVisibility.hideForRemoteSession()
             finalizeSuccessfulConnection()
         case .failed:
-            remoteWindowManager.closeRemoteWindow()
+            if !remoteWindowManager.closeRemoteWindow() {
+                mainWindowVisibility.restoreAfterRemoteSession()
+            }
             clipboardController.stop()
             pendingConnection?.clearPassword()
             pendingConnection = nil
             recordConnectionWarning()
         case .disconnecting, .disconnected:
-            remoteWindowManager.closeRemoteWindow()
+            if !remoteWindowManager.closeRemoteWindow() {
+                mainWindowVisibility.restoreAfterRemoteSession()
+            }
             if phase == .disconnected {
                 clipboardController.stop()
                 pendingConnection?.clearPassword()

@@ -24,27 +24,77 @@ enum RemoteDocumentAlignmentPolicy {
 }
 
 enum RemoteWindowChromeMetrics {
-    static let reservedTopHeight: CGFloat = 40
+    static let windowedTopHeight: CGFloat = 52
     static let horizontalContentInset: CGFloat = 0
     static let bottomContentInset: CGFloat = 0
     static let toolbarHeight: CGFloat = 34
-    static let toolbarCanvasGap: CGFloat = 3
-    static let revealZoneHeight: CGFloat = 52
-    static let edgeRevealWidth: CGFloat = 12
+    static let immersiveFullScreenToolbarHeight: CGFloat = 52
+    static let standardFullScreenToolbarHeight: CGFloat = 52
+    static let fullScreenToolbarWidth: CGFloat = 840
+    static let fullScreenToolbarInset: CGFloat = 8
+    static let fullScreenRevealZoneHeight: CGFloat = 12
+    static let windowedRevealZoneHeight: CGFloat = 52
+    static let fullScreenToolbarHideDelay: Duration = .milliseconds(1_500)
     static let remoteCanvasCornerRadius: CGFloat = 24
 
     static func contentSize(forViewport viewportSize: CGSize) -> CGSize {
         CGSize(
             width: viewportSize.width + horizontalContentInset * 2,
-            height: viewportSize.height + reservedTopHeight + bottomContentInset
+            height: viewportSize.height + windowedTopHeight + bottomContentInset
         )
     }
 
     static func viewportSize(forContent contentSize: CGSize) -> CGSize {
         CGSize(
             width: max(0, contentSize.width - horizontalContentInset * 2),
-            height: max(0, contentSize.height - reservedTopHeight - bottomContentInset)
+            height: max(0, contentSize.height - windowedTopHeight - bottomContentInset)
         )
+    }
+
+    static func fullScreenToolbarHeight(immersive: Bool) -> CGFloat {
+        immersive
+            ? immersiveFullScreenToolbarHeight
+            : standardFullScreenToolbarHeight
+    }
+}
+
+enum RemoteToolbarLayoutPolicy {
+    static func fullScreenTopInset(
+        menuBarHeight: CGFloat,
+        safeAreaTopInset: CGFloat,
+        contentLayoutTopInset: CGFloat,
+        nativeTitlebarFallbackHeight: CGFloat = 0,
+        immersive: Bool = false
+    ) -> CGFloat {
+        let systemChromeInset = immersive
+            ? safeAreaTopInset
+            : menuBarHeight + max(
+                safeAreaTopInset,
+                contentLayoutTopInset,
+                nativeTitlebarFallbackHeight
+            )
+        return systemChromeInset
+            + RemoteWindowChromeMetrics.fullScreenToolbarInset
+    }
+}
+
+enum RemoteFullScreenPresentationPolicy {
+    static func options(
+        proposed: NSApplication.PresentationOptions,
+        immersive: Bool
+    ) -> NSApplication.PresentationOptions {
+        guard immersive else { return proposed }
+
+        var options = proposed
+        options.subtract([.autoHideDock, .autoHideMenuBar, .autoHideToolbar])
+        options.formUnion([.fullScreen, .hideDock, .hideMenuBar])
+        return options
+    }
+}
+
+enum RemoteWindowClosePolicy {
+    static func requiresFullScreenExit(styleMask: NSWindow.StyleMask) -> Bool {
+        styleMask.contains(.fullScreen)
     }
 }
 
@@ -63,36 +113,6 @@ struct RemoteSessionWindowIdentity: Equatable, Sendable {
 
     var title: String {
         "\(displayName)-\(address)"
-    }
-}
-
-enum RemoteToolbarInteractionPolicy {
-    static func togglesWindowZoom(clickCount: Int) -> Bool {
-        clickCount == 2
-    }
-}
-
-@MainActor
-private final class FloatingRemoteToolbarView: NSView {
-    override var mouseDownCanMoveWindow: Bool { true }
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        let hitView = super.hitTest(point)
-        return hitView is NSTextField ? self : hitView
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        guard RemoteToolbarInteractionPolicy.togglesWindowZoom(
-            clickCount: event.clickCount
-        ) else {
-            if let window {
-                window.performDrag(with: event)
-            } else {
-                super.mouseDown(with: event)
-            }
-            return
-        }
-        window?.zoom(nil)
     }
 }
 
@@ -313,14 +333,27 @@ private final class RemoteSessionToastView: NSVisualEffectView {
 
 @MainActor
 private final class RemoteSessionContainerView: NSView {
-    private let floatingToolbar: NSView
-    private let chromeMaterialView = NSVisualEffectView()
+    private let scrollView: PersistentRemoteScrollView
+    private let toolbar: RemoteSessionToolbarView
+    private let chromeBackgroundView = FarframeWindowBackgroundHostingView()
     private let toastView = RemoteSessionToastView()
+    private var scrollViewTopConstraint: NSLayoutConstraint!
     private var toolbarHeightConstraint: NSLayoutConstraint!
     private var toolbarCenterYConstraint: NSLayoutConstraint!
+    private var toolbarTopConstraint: NSLayoutConstraint!
+    private var toolbarLeadingConstraint: NSLayoutConstraint!
+    private var toolbarTrailingConstraint: NSLayoutConstraint!
+    private var toolbarCenterXConstraint: NSLayoutConstraint!
+    private var toolbarFullScreenWidthConstraint: NSLayoutConstraint!
+    private var toolbarMaximumWidthConstraint: NSLayoutConstraint!
     private var hoverTrackingArea: NSTrackingArea?
-    private(set) var isFloatingToolbarVisible = false
+    private(set) var isFloatingToolbarVisible = true
+    private(set) var isFullScreenPresentation = false
+    private(set) var isImmersiveFullScreenPresentation = false
     private var keepsFloatingToolbarVisible = false
+    private var pendingToolbarHideTask: Task<Void, Never>?
+    private var toolbarAnimationGeneration = 0
+    private var fullScreenToolbarVisibleTopInset = RemoteWindowChromeMetrics.fullScreenToolbarInset
 
     var isToastVisible: Bool { !toastView.isHidden }
     var toastTitle: String { toastView.displayedTitle }
@@ -328,12 +361,21 @@ private final class RemoteSessionContainerView: NSView {
     var toastAllowsMousePassthrough: Bool {
         toastView.hitTest(NSPoint(x: toastView.bounds.midX, y: toastView.bounds.midY)) == nil
     }
+    var remoteCanvasTopInset: CGFloat {
+        max(0, bounds.maxY - scrollView.frame.maxY)
+    }
+    var fullScreenToolbarTopInset: CGFloat {
+        max(0, bounds.maxY - toolbar.frame.maxY)
+    }
 
     override var mouseDownCanMoveWindow: Bool { true }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         let hitView = super.hitTest(point)
-        return hitView === chromeMaterialView ? self : hitView
+        guard let hitView else { return nil }
+        return hitView === chromeBackgroundView || hitView.isDescendant(of: chromeBackgroundView)
+            ? self
+            : hitView
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -351,18 +393,17 @@ private final class RemoteSessionContainerView: NSView {
     }
 
     var usesUnifiedChromeMaterial: Bool {
-        chromeMaterialView.material == .titlebar
-            && chromeMaterialView.blendingMode == .withinWindow
-            && !(floatingToolbar is NSVisualEffectView)
+        chromeBackgroundView.superview === self
+            && toolbar.presentation == .titlebar
     }
 
     var isChromeBackgroundVisible: Bool {
-        chromeMaterialView.alphaValue > 0.99
+        chromeBackgroundView.alphaValue > 0.99
     }
 
     var standardWindowButtonVerticalOffsets: [CGFloat] {
-        let toolbarCenterInWindow = floatingToolbar.convert(
-            NSPoint(x: floatingToolbar.bounds.midX, y: floatingToolbar.bounds.midY),
+        let toolbarCenterInWindow = toolbar.convert(
+            NSPoint(x: toolbar.bounds.midX, y: toolbar.bounds.midY),
             to: nil
         ).y
         return standardWindowButtons.map { button in
@@ -392,7 +433,7 @@ private final class RemoteSessionContainerView: NSView {
             NSPoint(x: referenceButton.frame.midX, y: referenceButton.frame.midY),
             to: nil
         ).y
-        return floatingToolbar.subviews.map { view in
+        return toolbar.subviews.filter { $0 !== toolbar.subviews.first }.map { view in
             let centerInWindow = view.convert(
                 NSPoint(x: view.bounds.midX, y: view.bounds.midY),
                 to: nil
@@ -401,16 +442,19 @@ private final class RemoteSessionContainerView: NSView {
         }
     }
 
-    init(scrollView: PersistentRemoteScrollView, floatingToolbar: NSView) {
-        self.floatingToolbar = floatingToolbar
+    init(scrollView: PersistentRemoteScrollView, toolbar: RemoteSessionToolbarView) {
+        self.scrollView = scrollView
+        self.toolbar = toolbar
         super.init(frame: scrollView.frame)
 
-        chromeMaterialView.material = .titlebar
-        chromeMaterialView.blendingMode = .withinWindow
-        chromeMaterialView.state = .active
-        chromeMaterialView.alphaValue = 0
-        chromeMaterialView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(chromeMaterialView)
+        wantsLayer = true
+        layer?.cornerRadius = RemoteWindowChromeMetrics.remoteCanvasCornerRadius
+        layer?.cornerCurve = .continuous
+        layer?.masksToBounds = true
+
+        chromeBackgroundView.alphaValue = 1
+        chromeBackgroundView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(chromeBackgroundView)
 
         scrollView.wantsLayer = true
         scrollView.layer?.cornerRadius = RemoteWindowChromeMetrics.remoteCanvasCornerRadius
@@ -419,25 +463,46 @@ private final class RemoteSessionContainerView: NSView {
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(scrollView)
 
-        floatingToolbar.translatesAutoresizingMaskIntoConstraints = false
-        floatingToolbar.isHidden = true
-        floatingToolbar.alphaValue = 0
-        addSubview(floatingToolbar)
+        toolbar.translatesAutoresizingMaskIntoConstraints = false
+        toolbar.isHidden = false
+        toolbar.alphaValue = 1
+        addSubview(toolbar)
 
         toastView.translatesAutoresizingMaskIntoConstraints = false
         toastView.isHidden = true
         toastView.alphaValue = 0
         addSubview(toastView)
 
-        toolbarHeightConstraint = floatingToolbar.heightAnchor.constraint(equalToConstant: 0)
-        toolbarCenterYConstraint = floatingToolbar.centerYAnchor.constraint(
+        scrollViewTopConstraint = scrollView.topAnchor.constraint(
+            equalTo: topAnchor,
+            constant: RemoteWindowChromeMetrics.windowedTopHeight
+        )
+        toolbarHeightConstraint = toolbar.heightAnchor.constraint(
+            equalToConstant: RemoteWindowChromeMetrics.toolbarHeight
+        )
+        toolbarCenterYConstraint = toolbar.centerYAnchor.constraint(
             equalTo: bottomAnchor
         )
+        toolbarTopConstraint = toolbar.topAnchor.constraint(
+            equalTo: topAnchor,
+            constant: RemoteWindowChromeMetrics.fullScreenToolbarInset
+        )
+        toolbarLeadingConstraint = toolbar.leadingAnchor.constraint(equalTo: leadingAnchor)
+        toolbarTrailingConstraint = toolbar.trailingAnchor.constraint(equalTo: trailingAnchor)
+        toolbarCenterXConstraint = toolbar.centerXAnchor.constraint(equalTo: centerXAnchor)
+        toolbarFullScreenWidthConstraint = toolbar.widthAnchor.constraint(
+            equalToConstant: RemoteWindowChromeMetrics.fullScreenToolbarWidth
+        )
+        toolbarFullScreenWidthConstraint.priority = .defaultHigh
+        toolbarMaximumWidthConstraint = toolbar.widthAnchor.constraint(
+            lessThanOrEqualTo: widthAnchor,
+            constant: -(RemoteWindowChromeMetrics.fullScreenToolbarInset * 2)
+        )
         NSLayoutConstraint.activate([
-            chromeMaterialView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            chromeMaterialView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            chromeMaterialView.topAnchor.constraint(equalTo: topAnchor),
-            chromeMaterialView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            chromeBackgroundView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            chromeBackgroundView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            chromeBackgroundView.topAnchor.constraint(equalTo: topAnchor),
+            chromeBackgroundView.bottomAnchor.constraint(equalTo: bottomAnchor),
             scrollView.leadingAnchor.constraint(
                 equalTo: leadingAnchor,
                 constant: RemoteWindowChromeMetrics.horizontalContentInset
@@ -450,12 +515,9 @@ private final class RemoteSessionContainerView: NSView {
                 equalTo: bottomAnchor,
                 constant: -RemoteWindowChromeMetrics.bottomContentInset
             ),
-            scrollView.topAnchor.constraint(
-                equalTo: topAnchor,
-                constant: RemoteWindowChromeMetrics.reservedTopHeight
-            ),
-            floatingToolbar.leadingAnchor.constraint(equalTo: leadingAnchor),
-            floatingToolbar.trailingAnchor.constraint(equalTo: trailingAnchor),
+            scrollViewTopConstraint,
+            toolbarLeadingConstraint,
+            toolbarTrailingConstraint,
             toolbarCenterYConstraint,
             toolbarHeightConstraint,
             toastView.centerXAnchor.constraint(equalTo: centerXAnchor),
@@ -474,13 +536,21 @@ private final class RemoteSessionContainerView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if window == nil {
+            cancelPendingToolbarHide()
+            return
+        }
         window?.acceptsMouseMovedEvents = true
-        setFloatingToolbarVisible(false, animated: false)
+        setFullScreenPresentation(
+            window?.styleMask.contains(.fullScreen) == true,
+            immersive: false
+        )
         alignFloatingToolbarWithStandardWindowButtons()
     }
 
     override func layout() {
         super.layout()
+        updateFullScreenToolbarTopInset()
         alignFloatingToolbarWithStandardWindowButtons()
     }
 
@@ -501,25 +571,53 @@ private final class RemoteSessionContainerView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         guard !keepsFloatingToolbarVisible else {
+            cancelPendingToolbarHide()
             setFloatingToolbarVisible(true, animated: true)
             return
         }
         let location = convert(event.locationInWindow, from: nil)
-        let revealZone = bounds.maxY - RemoteWindowChromeMetrics.revealZoneHeight
-        let toolbarHitArea = floatingToolbar.frame.insetBy(dx: 0, dy: -8)
-        let isNearWindowEdge = location.x <= RemoteWindowChromeMetrics.edgeRevealWidth
-            || location.x >= bounds.maxX - RemoteWindowChromeMetrics.edgeRevealWidth
-            || location.y <= RemoteWindowChromeMetrics.edgeRevealWidth
+        if isFullScreenPresentation {
+            updateFullScreenToolbarTopInset()
+            layoutSubtreeIfNeeded()
+        }
+        if isFullScreenPresentation {
+            let shouldKeepVisible = RemoteToolbarVisibilityPolicy.keepsVisible(
+                pointerLocation: location,
+                toolbarFrame: toolbar.frame,
+                containerMaximumY: bounds.maxY,
+                revealZoneHeight: RemoteWindowChromeMetrics.fullScreenRevealZoneHeight
+            )
+            if shouldKeepVisible {
+                cancelPendingToolbarHide()
+                setFloatingToolbarVisible(true, animated: true)
+            } else if isFloatingToolbarVisible {
+                scheduleFloatingToolbarHide()
+            }
+            return
+        }
+
+        let revealZone = bounds.maxY - RemoteWindowChromeMetrics.windowedRevealZoneHeight
         setFloatingToolbarVisible(
-            location.y >= revealZone
-                || isNearWindowEdge
-                || toolbarHitArea.contains(location),
+            location.y >= revealZone || toolbar.frame.insetBy(dx: 0, dy: -8).contains(location),
             animated: true
         )
     }
 
     override func mouseExited(with event: NSEvent) {
-        setFloatingToolbarVisible(keepsFloatingToolbarVisible, animated: true)
+        guard isFullScreenPresentation else {
+            setFloatingToolbarVisible(keepsFloatingToolbarVisible, animated: true)
+            return
+        }
+        let location = convert(event.locationInWindow, from: nil)
+        if RemoteToolbarVisibilityPolicy.keepsVisibleWhenPointerExits(
+            locationY: location.y,
+            containerMaximumY: bounds.maxY
+        ) {
+            cancelPendingToolbarHide()
+            setFloatingToolbarVisible(true, animated: true)
+            return
+        }
+        scheduleFloatingToolbarHide()
     }
 
     func showToast(title: String, message: String, symbolName: String, animated: Bool) {
@@ -558,57 +656,212 @@ private final class RemoteSessionContainerView: NSView {
 
     func setFloatingToolbarPinned(_ pinned: Bool) {
         keepsFloatingToolbarVisible = pinned
+        if pinned {
+            cancelPendingToolbarHide()
+        }
         setFloatingToolbarVisible(pinned, animated: true)
     }
 
     func setFloatingToolbarVisible(_ visible: Bool, animated: Bool) {
         let effectiveVisibility = visible || keepsFloatingToolbarVisible
+        if effectiveVisibility {
+            cancelPendingToolbarHide()
+        }
         guard effectiveVisibility != isFloatingToolbarVisible || !animated else { return }
         isFloatingToolbarVisible = effectiveVisibility
-        let targetHeight = effectiveVisibility ? RemoteWindowChromeMetrics.toolbarHeight : 0
+        toolbarAnimationGeneration += 1
+        let animationGeneration = toolbarAnimationGeneration
+        let targetHeight = isFullScreenPresentation
+            ? RemoteWindowChromeMetrics.fullScreenToolbarHeight(
+                immersive: isImmersiveFullScreenPresentation
+            )
+            : (effectiveVisibility ? RemoteWindowChromeMetrics.toolbarHeight : 0)
+        let targetTopInset = effectiveVisibility
+            ? fullScreenToolbarVisibleTopInset
+            : hiddenFullScreenToolbarTopInset(height: targetHeight)
 
         if !animated {
             toolbarHeightConstraint.constant = targetHeight
-            floatingToolbar.alphaValue = effectiveVisibility ? 1 : 0
-            floatingToolbar.isHidden = !effectiveVisibility
-            chromeMaterialView.alphaValue = effectiveVisibility ? 1 : 0
-            setStandardWindowButtonsVisible(
-                effectiveVisibility,
-                alpha: effectiveVisibility ? 1 : 0
-            )
+            toolbar.alphaValue = isFullScreenPresentation ? 1 : (effectiveVisibility ? 1 : 0)
+            toolbar.isHidden = !effectiveVisibility
+            if isFullScreenPresentation {
+                toolbarTopConstraint.constant = targetTopInset
+            }
+            if !isFullScreenPresentation {
+                chromeBackgroundView.alphaValue = effectiveVisibility ? 1 : 0
+                setStandardWindowButtonsVisible(
+                    effectiveVisibility,
+                    alpha: effectiveVisibility ? 1 : 0
+                )
+            }
             window?.invalidateShadow()
             layoutSubtreeIfNeeded()
             return
         }
 
         if effectiveVisibility {
-            floatingToolbar.isHidden = false
-            setStandardWindowButtonsVisible(true, alpha: 0)
+            toolbar.isHidden = false
+            if isFullScreenPresentation {
+                toolbar.alphaValue = 1
+                toolbarTopConstraint.constant = hiddenFullScreenToolbarTopInset(
+                    height: targetHeight
+                )
+                layoutSubtreeIfNeeded()
+            }
+            if !isFullScreenPresentation {
+                setStandardWindowButtonsVisible(true, alpha: 0)
+            }
             window?.invalidateShadow()
         }
         layoutSubtreeIfNeeded()
         toolbarHeightConstraint.constant = targetHeight
+        if isFullScreenPresentation {
+            toolbarTopConstraint.constant = targetTopInset
+        }
 
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = effectiveVisibility ? 0.2 : 0.14
+            context.duration = effectiveVisibility ? 0.24 : 0.18
             context.timingFunction = CAMediaTimingFunction(
                 name: effectiveVisibility ? .easeOut : .easeIn
             )
             context.allowsImplicitAnimation = true
-            floatingToolbar.animator().alphaValue = effectiveVisibility ? 1 : 0
-            chromeMaterialView.animator().alphaValue = effectiveVisibility ? 1 : 0
-            for button in standardWindowButtons {
-                button.animator().alphaValue = effectiveVisibility ? 1 : 0
+            if isFullScreenPresentation {
+                toolbar.alphaValue = 1
+            } else {
+                toolbar.animator().alphaValue = effectiveVisibility ? 1 : 0
+                chromeBackgroundView.animator().alphaValue = effectiveVisibility ? 1 : 0
+                for button in standardWindowButtons {
+                    button.animator().alphaValue = effectiveVisibility ? 1 : 0
+                }
             }
             layoutSubtreeIfNeeded()
         } completionHandler: { [weak self] in
             Task { @MainActor [weak self] in
-                guard let self, !isFloatingToolbarVisible else { return }
-                floatingToolbar.isHidden = true
-                setStandardWindowButtonsVisible(false, alpha: 0)
+                guard let self,
+                      toolbarAnimationGeneration == animationGeneration,
+                      !isFloatingToolbarVisible else { return }
+                toolbar.isHidden = true
+                if !isFullScreenPresentation {
+                    setStandardWindowButtonsVisible(false, alpha: 0)
+                }
                 window?.invalidateShadow()
             }
         }
+    }
+
+    func setFullScreenPresentation(_ fullScreen: Bool, immersive: Bool) {
+        cancelPendingToolbarHide()
+        isFullScreenPresentation = fullScreen
+        isImmersiveFullScreenPresentation = fullScreen && immersive
+        scrollViewTopConstraint.constant = fullScreen
+            ? 0
+            : RemoteWindowChromeMetrics.windowedTopHeight
+        toolbarHeightConstraint.constant = fullScreen
+            ? RemoteWindowChromeMetrics.fullScreenToolbarHeight(immersive: immersive)
+            : RemoteWindowChromeMetrics.toolbarHeight
+        if fullScreen {
+            NSLayoutConstraint.deactivate([
+                toolbarCenterYConstraint,
+                toolbarLeadingConstraint,
+                toolbarTrailingConstraint,
+            ])
+            NSLayoutConstraint.activate([
+                toolbarTopConstraint,
+                toolbarCenterXConstraint,
+                toolbarFullScreenWidthConstraint,
+                toolbarMaximumWidthConstraint,
+            ])
+        } else {
+            NSLayoutConstraint.deactivate([
+                toolbarTopConstraint,
+                toolbarCenterXConstraint,
+                toolbarFullScreenWidthConstraint,
+                toolbarMaximumWidthConstraint,
+            ])
+            NSLayoutConstraint.activate([
+                toolbarCenterYConstraint,
+                toolbarLeadingConstraint,
+                toolbarTrailingConstraint,
+            ])
+        }
+        chromeBackgroundView.alphaValue = fullScreen ? 0 : 1
+        toolbar.setPresentation(fullScreen ? .fullScreenOverlay : .titlebar)
+        scrollView.layer?.cornerRadius = fullScreen
+            ? 0
+            : RemoteWindowChromeMetrics.remoteCanvasCornerRadius
+        layer?.cornerRadius = fullScreen
+            ? 0
+            : RemoteWindowChromeMetrics.remoteCanvasCornerRadius
+        layer?.masksToBounds = !fullScreen
+        setStandardWindowButtonsVisible(!fullScreen, alpha: fullScreen ? 0 : 1)
+        setFloatingToolbarVisible(!fullScreen, animated: false)
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+        window?.invalidateShadow()
+    }
+
+    private func scheduleFloatingToolbarHide() {
+        guard pendingToolbarHideTask == nil,
+              isFullScreenPresentation,
+              isFloatingToolbarVisible,
+              !keepsFloatingToolbarVisible else { return }
+        pendingToolbarHideTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: RemoteWindowChromeMetrics.fullScreenToolbarHideDelay)
+            guard !Task.isCancelled, let self else { return }
+            pendingToolbarHideTask = nil
+            setFloatingToolbarVisible(false, animated: true)
+        }
+    }
+
+    private func cancelPendingToolbarHide() {
+        pendingToolbarHideTask?.cancel()
+        pendingToolbarHideTask = nil
+    }
+
+    private func hiddenFullScreenToolbarTopInset(height: CGFloat) -> CGFloat {
+        -(height + RemoteWindowChromeMetrics.fullScreenToolbarInset)
+    }
+
+    private func updateFullScreenToolbarTopInset() {
+        guard isFullScreenPresentation else { return }
+        let isNativeFullScreen = window?.styleMask.contains(.fullScreen) == true
+        let menuBarHeight: CGFloat
+        if isNativeFullScreen, let screen = window?.screen {
+            menuBarHeight = max(0, screen.frame.maxY - screen.visibleFrame.maxY)
+        } else {
+            menuBarHeight = 0
+        }
+        let contentLayoutTopInset: CGFloat
+        if isNativeFullScreen, let window {
+            let contentLayoutRect = convert(window.contentLayoutRect, from: nil)
+            let convertedTopInset = max(0, bounds.maxY - contentLayoutRect.maxY)
+            let contentHeightInset = max(
+                0,
+                bounds.height - window.contentLayoutRect.height
+            )
+            contentLayoutTopInset = max(convertedTopInset, contentHeightInset)
+        } else {
+            contentLayoutTopInset = 0
+        }
+        let targetInset = RemoteToolbarLayoutPolicy.fullScreenTopInset(
+            menuBarHeight: menuBarHeight,
+            safeAreaTopInset: isNativeFullScreen ? safeAreaInsets.top : 0,
+            contentLayoutTopInset: contentLayoutTopInset,
+            nativeTitlebarFallbackHeight: isNativeFullScreen
+                ? RemoteWindowChromeMetrics.windowedTopHeight
+                : 0,
+            immersive: isImmersiveFullScreenPresentation
+        )
+        fullScreenToolbarVisibleTopInset = targetInset
+        let activeInset = isFloatingToolbarVisible
+            ? targetInset
+            : hiddenFullScreenToolbarTopInset(
+                height: RemoteWindowChromeMetrics.fullScreenToolbarHeight(
+                    immersive: isImmersiveFullScreenPresentation
+                )
+            )
+        guard abs(toolbarTopConstraint.constant - activeInset) > 0.5 else { return }
+        toolbarTopConstraint.constant = activeInset
     }
 
     private var standardWindowButtons: [NSButton] {
@@ -628,64 +881,26 @@ private final class RemoteSessionContainerView: NSView {
     }
 
     private func alignFloatingToolbarWithStandardWindowButtons() {
-        let targetCenterY: CGFloat
-        if let referenceButton = standardWindowButtons.first,
-           let referenceSuperview = referenceButton.superview {
-            let centerInWindow = referenceSuperview.convert(
-                NSPoint(x: referenceButton.frame.midX, y: referenceButton.frame.midY),
-                to: nil
-            )
-            targetCenterY = convert(centerInWindow, from: nil).y
-        } else {
-            targetCenterY = bounds.maxY
-                - RemoteWindowChromeMetrics.reservedTopHeight / 2
-        }
+        guard !isFullScreenPresentation else { return }
+        let targetCenterY = bounds.maxY
+            - RemoteWindowChromeMetrics.windowedTopHeight / 2
+        alignStandardWindowButtons(toContainerCenterY: targetCenterY)
 
         let targetConstant = -(targetCenterY - bounds.minY)
         guard abs(toolbarCenterYConstraint.constant - targetConstant) > 0.5 else { return }
         toolbarCenterYConstraint.constant = targetConstant
     }
-}
 
-struct ShortcutCaptureButtonAppearance: Equatable {
-    let symbolName: String
-    let toolTip: String
-    let accessibilityLabel: String
-}
-
-extension ShortcutCaptureStatus {
-    var buttonAppearance: ShortcutCaptureButtonAppearance {
-        switch self {
-        case .inactive:
-            ShortcutCaptureButtonAppearance(
-                symbolName: "keyboard",
-                toolTip: String(localized: "远程画布未聚焦，macOS 快捷键在本地执行。"),
-                accessibilityLabel: String(localized: "键盘捕获未启用")
-            )
-        case .basic:
-            ShortcutCaptureButtonAppearance(
-                symbolName: "keyboard.fill",
-                toolTip: String(localized: "应用内快捷键捕获已启用。点按可释放。"),
-                accessibilityLabel: String(localized: "应用内键盘捕获已启用")
-            )
-        case .enhanced:
-            ShortcutCaptureButtonAppearance(
-                symbolName: "keyboard.badge.ellipsis",
-                toolTip: String(localized: "增强系统快捷键捕获已启用。点按可释放。"),
-                accessibilityLabel: String(localized: "增强键盘捕获已启用")
-            )
-        case .degraded:
-            ShortcutCaptureButtonAppearance(
-                symbolName: "exclamationmark.triangle.fill",
-                toolTip: String(localized: "增强捕获已降级为应用内捕获。移开焦点后可重试。"),
-                accessibilityLabel: String(localized: "增强键盘捕获已降级")
-            )
-        case .released:
-            ShortcutCaptureButtonAppearance(
-                symbolName: "pause.circle.fill",
-                toolTip: String(localized: "键盘捕获已释放。点按可恢复。"),
-                accessibilityLabel: String(localized: "键盘捕获已释放")
-            )
+    private func alignStandardWindowButtons(toContainerCenterY targetCenterY: CGFloat) {
+        for button in standardWindowButtons {
+            guard let buttonSuperview = button.superview else { continue }
+            let targetInSuperview = convert(
+                NSPoint(x: bounds.minX, y: targetCenterY),
+                to: buttonSuperview
+            ).y
+            let targetOriginY = targetInSuperview - button.frame.height / 2
+            guard abs(button.frame.origin.y - targetOriginY) > 0.5 else { continue }
+            button.setFrameOrigin(NSPoint(x: button.frame.origin.x, y: targetOriginY))
         }
     }
 }
@@ -696,29 +911,20 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
     private var remoteCanvas: RemoteCanvasView?
     private var remoteScrollView: PersistentRemoteScrollView?
     private var remoteContainerView: RemoteSessionContainerView?
+    private var remoteToolbar: RemoteSessionToolbarView?
     private var pendingDesktopSize: RemoteDesktopSize?
     private var requestedInitialViewportAfterWindowReady = false
     private var retriedInitialViewportAfterFirstFrame = false
     private var shouldRequestViewportWhenWindowOpens = false
     private var isLiveResizingWindow = false
+    private var closesAfterFullScreenExit = false
     private var displayActivationRetryTask: Task<Void, Never>?
     private var toastDismissTask: Task<Void, Never>?
-    private weak var captureToolbarButton: NSButton?
-    private weak var resolutionToolbarButton: NSPopUpButton?
-    private weak var toolsToolbarButton: NSPopUpButton?
-    private weak var toolsStatusMenuItem: NSMenuItem?
-    private weak var toolsInstallerMenuItem: NSMenuItem?
-    private weak var toolsInstallerCopyMenuItem: NSMenuItem?
-    private weak var toolsInstallerFinderMenuItem: NSMenuItem?
-    private weak var sessionTitleLabel: NSTextField?
-    private weak var clipboardStatusStack: NSStackView?
-    private weak var clipboardProgressIndicator: NSProgressIndicator?
-    private weak var clipboardProgressLabel: NSTextField?
-    private weak var clipboardCancelButton: NSButton?
     var displayActivationRetryDelay: Duration = .milliseconds(500)
     var toastDisplayDuration: Duration = .seconds(4)
     @Published private(set) var shortcutCaptureStatus: ShortcutCaptureStatus = .inactive
     var onWindowClosed: (@MainActor () -> Void)?
+    var onDisconnectRequested: (@MainActor () -> Void)?
     var onCancelClipboardFileTransfer: (@MainActor () -> Void)?
     var onCopyToolsInstallerToWindows: (@MainActor () -> Void)?
     var onOpenToolsInstallerDirectory: (@MainActor () -> Void)?
@@ -728,6 +934,7 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
     var onViewportResize: (@MainActor (RemoteDesktopSize) -> Void)?
     var onViewportLayout: (@MainActor ([RemoteMonitorLayout]) -> Void)?
     var monitorSelection: RemoteMonitorSelection = .window
+    var immersiveFullScreenEnabled = true
     var resolution: RemoteResolutionOption = .fitWindow {
         didSet {
             guard resolution != oldValue else { return }
@@ -761,19 +968,19 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
         }
     }
     var toolsInstallerPackageAvailable = false {
-        didSet { updateToolsToolbarButton() }
+        didSet { updateToolsToolbar() }
     }
     var toolsInstallerClipboardAvailable = false {
-        didSet { updateToolsToolbarButton() }
+        didSet { updateToolsToolbar() }
     }
     var toolsConnectionState: ToolsConnectionState = .unavailable {
-        didSet { updateToolsToolbarButton() }
+        didSet { updateToolsToolbar() }
     }
     var sessionIdentity: RemoteSessionWindowIdentity? {
         didSet {
             let title = displayedSessionTitle
             remoteWindowController?.window?.title = title
-            sessionTitleLabel?.stringValue = title
+            remoteToolbar?.updateTitle(title)
         }
     }
 
@@ -847,10 +1054,20 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
         remoteWindowController?.window?.hasShadow == true
     }
 
-    var usesDefaultOuterWindowCornerStyle: Bool {
+    var windowUsesRemoteCanvasCornerStyle: Bool {
         guard let container = remoteContainerView else { return false }
-        return (container.layer?.cornerRadius ?? 0) == 0
-            && container.layer?.masksToBounds != true
+        return (container.layer?.cornerRadius ?? 0)
+                == RemoteWindowChromeMetrics.remoteCanvasCornerRadius
+            && container.layer?.masksToBounds == true
+    }
+
+    var windowAndCanvasCornerRadiiMatch: Bool {
+        guard let container = remoteContainerView,
+              let scrollView = remoteScrollView else { return false }
+        return (container.layer?.cornerRadius ?? 0) == (scrollView.layer?.cornerRadius ?? 0)
+            && container.layer?.cornerCurve == scrollView.layer?.cornerCurve
+            && container.layer?.masksToBounds == true
+            && scrollView.layer?.masksToBounds == true
     }
 
     var remoteCanvasCornerRadius: CGFloat? {
@@ -874,37 +1091,35 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
     }
 
     var displayedToolbarTitle: String? {
-        sessionTitleLabel?.stringValue
+        remoteToolbar?.displayedTitle
     }
 
     var clipboardToolbarStatusIsVisible: Bool {
-        clipboardStatusStack?.isHidden == false
+        remoteToolbar?.clipboardStatusIsVisible == true
     }
 
     var clipboardToolbarProgressValue: Double? {
-        clipboardProgressIndicator?.isHidden == false
-            ? clipboardProgressIndicator?.doubleValue
-            : nil
+        remoteToolbar?.clipboardProgressValue
     }
 
     var toolsInstallerMenuIsAvailable: Bool {
-        toolsInstallerMenuItem?.isEnabled == true
+        remoteToolbar?.toolsInstallerMenuIsAvailable == true
     }
 
     var toolsInstallerSubmenuTitles: [String] {
-        toolsInstallerMenuItem?.submenu?.items.map(\.title) ?? []
+        remoteToolbar?.toolsInstallerSubmenuTitles ?? []
     }
 
     var toolsInstallerCopyMenuIsAvailable: Bool {
-        toolsInstallerCopyMenuItem?.isEnabled == true
+        remoteToolbar?.toolsInstallerCopyMenuIsAvailable == true
     }
 
     var toolsInstallerSubmenuAutoenablesItems: Bool? {
-        toolsInstallerMenuItem?.submenu?.autoenablesItems
+        remoteToolbar?.toolsInstallerSubmenuAutoenablesItems
     }
 
     var toolsConnectionStatusTitle: String? {
-        toolsStatusMenuItem?.title
+        remoteToolbar?.toolsConnectionStatusTitle
     }
 
     var floatingToolbarIsVisible: Bool {
@@ -941,6 +1156,104 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
 
     var remoteViewportBounds: CGRect? {
         remoteScrollView?.contentView.bounds
+    }
+
+    var remoteCanvasTopInset: CGFloat? {
+        remoteContainerView?.remoteCanvasTopInset
+    }
+
+    var usesFullScreenToolbarPresentation: Bool {
+        remoteContainerView?.isFullScreenPresentation == true
+    }
+
+    var usesImmersiveFullScreenToolbarPresentation: Bool {
+        remoteContainerView?.isImmersiveFullScreenPresentation == true
+    }
+
+    var hasDisconnectToolbarButton: Bool {
+        remoteToolbar?.hasDisconnectButton == true
+    }
+
+    var hasFullScreenToolbarButton: Bool {
+        remoteToolbar?.hasFullScreenButton == true
+    }
+
+    var remoteToolbarFrame: CGRect? {
+        remoteToolbar?.frame
+    }
+
+    var remoteToolbarOpacity: CGFloat? {
+        remoteToolbar?.alphaValue
+    }
+
+    var remoteToolbarSafetyRegion: CGRect? {
+        guard let container = remoteContainerView,
+              let toolbarFrame = remoteToolbar?.frame else { return nil }
+        return RemoteToolbarVisibilityPolicy.safetyRegion(
+            around: toolbarFrame,
+            containerMaximumY: container.bounds.maxY
+        )
+    }
+
+    var remoteContainerBounds: CGRect? {
+        remoteContainerView?.bounds
+    }
+
+    var toolbarUsesSolidFullScreenBackground: Bool {
+        remoteToolbar?.usesSolidFullScreenBackground == true
+    }
+
+    var toolbarUsesLiquidGlassFullScreenBackground: Bool {
+        remoteToolbar?.usesLiquidGlassFullScreenBackground == true
+    }
+
+    var toolbarUsesAdaptiveNeutralBackground: Bool {
+        remoteToolbar?.usesAdaptiveNeutralBackground == true
+    }
+
+    var toolbarUsesMainWindowCapsuleControlStyle: Bool {
+        remoteToolbar?.usesMainWindowCapsuleControlStyle == true
+    }
+
+    var remoteToolbarPrimaryControlHeights: [CGFloat] {
+        remoteToolbar?.primaryControlHeights ?? []
+    }
+
+    var remoteToolbarUsesRequestedMenuButtonContent: Bool {
+        remoteToolbar?.usesRequestedMenuButtonContent == true
+    }
+
+    var remoteToolbarActionMenusUseStandardGlassButtons: Bool {
+        remoteToolbar?.actionMenusUseStandardGlassButtons == true
+    }
+
+    var remoteToolbarTitleIsLeftAligned: Bool {
+        remoteToolbar?.titleIsLeftAligned == true
+    }
+
+    var remoteToolbarUsesRequestedControlOrder: Bool {
+        remoteToolbar?.usesRequestedControlOrder == true
+    }
+
+    var remoteToolbarUsesHomeWindowButtonShapes: Bool {
+        remoteToolbar?.usesHomeWindowButtonShapes == true
+    }
+
+    var toolbarFullScreenShadowIsVisible: Bool {
+        remoteToolbar?.fullScreenShadowIsVisible == true
+    }
+
+    var fullScreenToolbarTopInset: CGFloat? {
+        remoteContainerView?.fullScreenToolbarTopInset
+    }
+
+    var nativeTitlebarIsSuppressedForFullScreen: Bool {
+        guard let window = remoteWindowController?.window else { return false }
+        return remoteContainerView?.isFullScreenPresentation == true
+            && window.titleVisibility == .hidden
+            && window.titlebarAppearsTransparent
+            && window.toolbar == nil
+            && standardWindowButtonsAreHidden
     }
 
     func resizeRemoteWindow(to contentSize: CGSize) {
@@ -1043,7 +1356,7 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
         canvas.onShortcutCaptureStatusChange = { [weak self] status in
             guard let self else { return }
             shortcutCaptureStatus = status
-            updateCaptureToolbarButton()
+            updateCaptureToolbar()
         }
         remoteCanvas = canvas
         if let pendingDesktopSize {
@@ -1060,10 +1373,10 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
         scrollView.documentView = canvas
         remoteScrollView = scrollView
 
-        let floatingToolbar = makeFloatingToolbar()
+        let toolbar = makeRemoteToolbar()
         let container = RemoteSessionContainerView(
             scrollView: scrollView,
-            floatingToolbar: floatingToolbar
+            toolbar: toolbar
         )
         remoteContainerView = container
 
@@ -1094,6 +1407,7 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
         remoteWindowController = controller
         applyResolutionMode(requestRemoteResolution: false)
         controller.showWindow(nil)
+        window.invalidateShadow()
         window.makeFirstResponder(canvas)
         if shouldRequestViewportWhenWindowOpens {
             requestCurrentViewportResolution()
@@ -1196,36 +1510,22 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
         onViewportLayout?(layout)
     }
 
-    func closeRemoteWindow() {
-        remoteWindowController?.window?.close()
+    @discardableResult
+    func closeRemoteWindow() -> Bool {
+        guard let window = remoteWindowController?.window else { return false }
+        guard !closesAfterFullScreenExit else { return true }
+        if RemoteWindowClosePolicy.requiresFullScreenExit(styleMask: window.styleMask) {
+            closesAfterFullScreenExit = true
+            window.toggleFullScreen(nil)
+        } else {
+            window.close()
+        }
+        return true
     }
 
     func updateClipboardFileTransfer(progress: ClipboardTransferProgress?) {
-        let hasStatus = progress != nil
-        clipboardStatusStack?.isHidden = !hasStatus
-        clipboardProgressIndicator?.isHidden = progress == nil
-        clipboardProgressLabel?.isHidden = progress == nil
-        clipboardCancelButton?.isHidden = !hasStatus
-        if let progress {
-            clipboardProgressIndicator?.minValue = 0
-            clipboardProgressIndicator?.maxValue = Double(max(1, progress.totalBytes))
-            clipboardProgressIndicator?.doubleValue = Double(progress.completedBytes)
-            let direction = progress.direction == .macToWindows
-                ? String(localized: "发送")
-                : String(localized: "接收")
-            let completed = ByteCountFormatter.string(
-                fromByteCount: Int64(clamping: progress.completedBytes),
-                countStyle: .file
-            )
-            let total = ByteCountFormatter.string(
-                fromByteCount: Int64(clamping: progress.totalBytes),
-                countStyle: .file
-            )
-            clipboardProgressLabel?.stringValue = progress.failed
-                ? String(localized: "文件传输失败")
-                : "\(direction) \(completed) / \(total)"
-        }
-        remoteContainerView?.setFloatingToolbarPinned(hasStatus)
+        remoteToolbar?.updateClipboardFileTransfer(progress: progress)
+        remoteContainerView?.setFloatingToolbarPinned(progress != nil)
     }
 
     func showToast(title: String, message: String, symbolName: String) {
@@ -1250,152 +1550,38 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
         }
     }
 
-    private func makeFloatingToolbar() -> NSView {
-        let toolbar = FloatingRemoteToolbarView()
-        toolbar.wantsLayer = true
-        toolbar.layer?.backgroundColor = NSColor.clear.cgColor
-
-        let title = NSTextField(labelWithString: displayedSessionTitle)
-        title.font = .systemFont(ofSize: 12, weight: .medium)
-        title.textColor = .labelColor
-        title.alignment = .center
-        title.lineBreakMode = .byTruncatingTail
-        title.translatesAutoresizingMaskIntoConstraints = false
-        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        sessionTitleLabel = title
-
-        let image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: nil) ?? NSImage()
-        let button = NSButton(image: image, target: self, action: #selector(toggleKeyboardCapture))
-        button.bezelStyle = .texturedRounded
-        button.controlSize = .small
-        button.imagePosition = .imageOnly
-        button.imageScaling = .scaleProportionallyDown
-        button.translatesAutoresizingMaskIntoConstraints = false
-        button.widthAnchor.constraint(equalToConstant: 28).isActive = true
-        button.heightAnchor.constraint(equalToConstant: 24).isActive = true
-        captureToolbarButton = button
-
-        let control = NSPopUpButton(frame: .zero, pullsDown: false)
-        for (index, option) in RemoteResolutionOption.allCases.enumerated() {
-            control.addItem(withTitle: option.title)
-            control.item(at: index)?.tag = index
+    private func makeRemoteToolbar() -> RemoteSessionToolbarView {
+        let toolbar = RemoteSessionToolbarView(
+            title: displayedSessionTitle,
+            resolution: resolution
+        )
+        toolbar.onToggleKeyboardCapture = { [weak self] in
+            self?.toggleKeyboardCapture()
         }
-        control.selectItem(at: RemoteResolutionOption.allCases.firstIndex(of: resolution) ?? 0)
-        control.target = self
-        control.action = #selector(resolutionChanged(_:))
-        control.toolTip = String(localized: "快速选择远程桌面分辨率")
-        control.controlSize = .mini
-        control.translatesAutoresizingMaskIntoConstraints = false
-        control.widthAnchor.constraint(greaterThanOrEqualToConstant: 116).isActive = true
-        resolutionToolbarButton = control
-
-        let toolsControl = NSPopUpButton(frame: .zero, pullsDown: true)
-        toolsControl.addItem(withTitle: String(localized: "工具"))
-        let toolsStatusItem = NSMenuItem(
-            title: toolsConnectionStatusTitle(for: toolsConnectionState),
-            action: nil,
-            keyEquivalent: ""
-        )
-        toolsStatusItem.isEnabled = false
-        let installItem = NSMenuItem(
-            title: String(localized: "安装 Tools 工具"),
-            action: nil,
-            keyEquivalent: ""
-        )
-        let installMenu = NSMenu(title: installItem.title)
-        // This submenu has its own validation cycle. If automatic enabling is
-        // left on, AppKit re-enables the copy action when the submenu opens.
-        installMenu.autoenablesItems = false
-        let copyItem = NSMenuItem(
-            title: String(localized: "复制到 Windows 剪贴板"),
-            action: #selector(copyToolsInstallerToWindows),
-            keyEquivalent: ""
-        )
-        copyItem.target = self
-        let finderItem = NSMenuItem(
-            title: String(localized: "在“访达”中打开安装包目录"),
-            action: #selector(openToolsInstallerDirectory),
-            keyEquivalent: ""
-        )
-        finderItem.target = self
-        installMenu.items = [copyItem, finderItem]
-        installItem.submenu = installMenu
-        toolsControl.menu?.addItem(toolsStatusItem)
-        toolsControl.menu?.addItem(.separator())
-        toolsControl.menu?.addItem(installItem)
-        toolsStatusMenuItem = toolsStatusItem
-        toolsInstallerMenuItem = installItem
-        toolsInstallerCopyMenuItem = copyItem
-        toolsInstallerFinderMenuItem = finderItem
-        toolsControl.autoenablesItems = false
-        toolsControl.controlSize = .mini
-        toolsControl.translatesAutoresizingMaskIntoConstraints = false
-        toolsControl.widthAnchor.constraint(greaterThanOrEqualToConstant: 72).isActive = true
-        toolsControl.toolTip = String(localized: "安装或管理 Farframe Tools")
-        toolsControl.setAccessibilityLabel(String(localized: "工具"))
-        toolsToolbarButton = toolsControl
-
-        let progressIndicator = NSProgressIndicator()
-        progressIndicator.style = .bar
-        progressIndicator.controlSize = .small
-        progressIndicator.isIndeterminate = false
-        progressIndicator.translatesAutoresizingMaskIntoConstraints = false
-        progressIndicator.widthAnchor.constraint(equalToConstant: 90).isActive = true
-        clipboardProgressIndicator = progressIndicator
-
-        let progressLabel = NSTextField(labelWithString: "")
-        progressLabel.font = .systemFont(ofSize: 10)
-        progressLabel.textColor = .secondaryLabelColor
-        progressLabel.lineBreakMode = .byTruncatingMiddle
-        progressLabel.translatesAutoresizingMaskIntoConstraints = false
-        progressLabel.widthAnchor.constraint(equalToConstant: 118).isActive = true
-        clipboardProgressLabel = progressLabel
-
-        let cancelButton = NSButton(
-            image: NSImage(systemSymbolName: "xmark.circle", accessibilityDescription: nil) ?? NSImage(),
-            target: self,
-            action: #selector(cancelClipboardFileTransfer)
-        )
-        cancelButton.bezelStyle = .texturedRounded
-        cancelButton.controlSize = .small
-        cancelButton.imagePosition = .imageOnly
-        cancelButton.toolTip = String(localized: "取消文件传输")
-        clipboardCancelButton = cancelButton
-
-        let clipboardStatus = NSStackView(
-            views: [progressIndicator, progressLabel, cancelButton]
-        )
-        clipboardStatus.orientation = .horizontal
-        clipboardStatus.alignment = .centerY
-        clipboardStatus.spacing = 5
-        clipboardStatus.isHidden = true
-        progressIndicator.isHidden = true
-        progressLabel.isHidden = true
-        cancelButton.isHidden = true
-        clipboardStatusStack = clipboardStatus
-
-        let actions = NSStackView(views: [clipboardStatus, button, toolsControl, control])
-        actions.orientation = .horizontal
-        actions.alignment = .centerY
-        actions.spacing = 6
-        actions.translatesAutoresizingMaskIntoConstraints = false
-        toolbar.addSubview(title)
-        toolbar.addSubview(actions)
-        let centeredTitle = title.centerXAnchor.constraint(equalTo: toolbar.centerXAnchor)
-        centeredTitle.priority = .defaultHigh
-        NSLayoutConstraint.activate([
-            centeredTitle,
-            title.centerYAnchor.constraint(equalTo: toolbar.centerYAnchor),
-            title.leadingAnchor.constraint(greaterThanOrEqualTo: toolbar.leadingAnchor, constant: 92),
-            title.trailingAnchor.constraint(lessThanOrEqualTo: actions.leadingAnchor, constant: -8),
-            actions.trailingAnchor.constraint(equalTo: toolbar.trailingAnchor, constant: -8),
-            actions.centerYAnchor.constraint(equalTo: toolbar.centerYAnchor),
-        ])
-
-        updateCaptureToolbarButton(
-            displayedStatus: remoteCanvas?.shortcutCaptureStatus ?? shortcutCaptureStatus
-        )
-        updateToolsToolbarButton()
+        toolbar.onResolutionChange = { [weak self] resolution in
+            guard let self else { return }
+            self.resolution = resolution
+            remoteWindowController?.window?.makeFirstResponder(remoteCanvas)
+        }
+        toolbar.onCopyToolsInstallerToWindows = { [weak self] in
+            self?.copyToolsInstallerToWindows()
+        }
+        toolbar.onOpenToolsInstallerDirectory = { [weak self] in
+            self?.openToolsInstallerDirectory()
+        }
+        toolbar.onCancelClipboardFileTransfer = { [weak self] in
+            self?.onCancelClipboardFileTransfer?()
+        }
+        toolbar.onToggleFullScreen = { [weak self] in
+            self?.toggleRemoteWindowFullScreen()
+        }
+        toolbar.onDisconnect = { [weak self] in
+            self?.onDisconnectRequested?()
+        }
+        toolbar.setFullScreenAvailable(resolution == .fitWindow)
+        toolbar.updateCaptureStatus(remoteCanvas?.shortcutCaptureStatus ?? shortcutCaptureStatus)
+        remoteToolbar = toolbar
+        updateToolsToolbar()
         return toolbar
     }
 
@@ -1411,45 +1597,12 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
         remoteWindowController?.window?.makeFirstResponder(remoteCanvas)
     }
 
-    private func updateToolsToolbarButton() {
-        toolsStatusMenuItem?.title = toolsConnectionStatusTitle(for: toolsConnectionState)
-        toolsInstallerMenuItem?.isEnabled = toolsInstallerPackageAvailable
-        toolsInstallerCopyMenuItem?.title = toolsInstallerClipboardAvailable
-            ? String(localized: "复制到 Windows 剪贴板")
-            : String(localized: "复制到 Windows 剪贴板（未启用文件剪贴板）")
-        toolsInstallerCopyMenuItem?.isEnabled = toolsInstallerPackageAvailable &&
-            toolsInstallerClipboardAvailable
-        toolsInstallerFinderMenuItem?.isEnabled = toolsInstallerPackageAvailable
-        toolsInstallerMenuItem?.toolTip = toolsInstallerPackageAvailable
-            ? String(localized: "复制或在访达中查看 Tools 安装包")
-            : String(localized: "当前 App 未包含可验证的 Tools 安装包")
-        toolsInstallerCopyMenuItem?.toolTip = toolsInstallerClipboardAvailable
-            ? String(localized: "复制 MSI 后在 Windows 资源管理器中粘贴")
-            : String(localized: "当前会话未启用从 Mac 到 Windows 的文件剪贴板")
-    }
-
-    private func toolsConnectionStatusTitle(for state: ToolsConnectionState) -> String {
-        switch state {
-        case .unavailable:
-            String(localized: "Tools 状态：未连接")
-        case .channelOpen:
-            String(localized: "Tools 状态：正在协商")
-        case .ready:
-            String(localized: "Tools 状态：已连接")
-        }
-    }
-
-    @objc private func cancelClipboardFileTransfer() {
-        onCancelClipboardFileTransfer?()
-    }
-
-    @objc private func resolutionChanged(_ sender: NSPopUpButton) {
-        let options = RemoteResolutionOption.allCases
-        guard options.indices.contains(sender.indexOfSelectedItem) else {
-            return
-        }
-        resolution = options[sender.indexOfSelectedItem]
-        remoteWindowController?.window?.makeFirstResponder(remoteCanvas)
+    private func updateToolsToolbar() {
+        remoteToolbar?.updateTools(
+            connectionState: toolsConnectionState,
+            installerPackageAvailable: toolsInstallerPackageAvailable,
+            installerClipboardAvailable: toolsInstallerClipboardAvailable
+        )
     }
 
     @objc private func toggleKeyboardCapture() {
@@ -1460,31 +1613,24 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
         }
     }
 
-    private func updateCaptureToolbarButton(
+    private func updateCaptureToolbar(
         displayedStatus: ShortcutCaptureStatus? = nil
     ) {
-        guard let button = captureToolbarButton else { return }
-        let status = displayedStatus ?? shortcutCaptureStatus
-        let appearance = status.buttonAppearance
-        button.image = NSImage(
-            systemSymbolName: appearance.symbolName,
-            accessibilityDescription: appearance.accessibilityLabel
-        ) ?? NSImage(systemSymbolName: "keyboard", accessibilityDescription: appearance.accessibilityLabel)
-        button.toolTip = appearance.toolTip
-        button.setAccessibilityLabel(appearance.accessibilityLabel)
+        remoteToolbar?.updateCaptureStatus(displayedStatus ?? shortcutCaptureStatus)
+    }
 
-        switch status {
-        case .inactive:
-            button.contentTintColor = .secondaryLabelColor
-        case .basic:
-            button.contentTintColor = .controlAccentColor
-        case .enhanced:
-            button.contentTintColor = .systemPurple
-        case .degraded:
-            button.contentTintColor = .systemOrange
-        case .released:
-            button.contentTintColor = .systemYellow
-        }
+    func performToolbarDisconnect() {
+        remoteToolbar?.performDisconnect()
+    }
+
+    func performToolbarFullScreenToggle() {
+        remoteToolbar?.performToggleFullScreen()
+    }
+
+    private func toggleRemoteWindowFullScreen() {
+        guard resolution == .fitWindow,
+              let window = remoteWindowController?.window else { return }
+        window.toggleFullScreen(nil)
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -1499,18 +1645,17 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
         remoteCanvas = nil
         remoteScrollView = nil
         remoteContainerView = nil
+        remoteToolbar = nil
         pendingDesktopSize = nil
         requestedInitialViewportAfterWindowReady = false
         retriedInitialViewportAfterFirstFrame = false
         shouldRequestViewportWhenWindowOpens = false
         isLiveResizingWindow = false
+        closesAfterFullScreenExit = false
         displayActivationRetryTask?.cancel()
         displayActivationRetryTask = nil
         toastDismissTask?.cancel()
         toastDismissTask = nil
-        captureToolbarButton = nil
-        resolutionToolbarButton = nil
-        sessionTitleLabel = nil
         shortcutCaptureStatus = .inactive
         FarframeLog.logger(for: .session).info("Remote session window closed")
         onWindowClosed?()
@@ -1553,14 +1698,56 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
         requestSelectedResolution(force: true)
     }
 
+    func windowWillEnterFullScreen(_ notification: Notification) {
+        guard notification.object as? NSWindow === remoteWindowController?.window else { return }
+        applyFullScreenPresentation(isFullScreen: true)
+    }
+
+    func window(
+        _ window: NSWindow,
+        willUseFullScreenPresentationOptions proposedOptions: NSApplication.PresentationOptions
+    ) -> NSApplication.PresentationOptions {
+        guard window === remoteWindowController?.window else { return proposedOptions }
+        return RemoteFullScreenPresentationPolicy.options(
+            proposed: proposedOptions,
+            immersive: immersiveFullScreenEnabled
+        )
+    }
+
     func windowDidEnterFullScreen(_ notification: Notification) {
         guard notification.object as? NSWindow === remoteWindowController?.window else { return }
-        remoteScrollView?.layer?.cornerRadius = 0
+        applyFullScreenPresentation(isFullScreen: true)
+    }
+
+    func windowWillExitFullScreen(_ notification: Notification) {
+        guard notification.object as? NSWindow === remoteWindowController?.window else { return }
+        applyFullScreenPresentation(isFullScreen: false)
     }
 
     func windowDidExitFullScreen(_ notification: Notification) {
-        guard notification.object as? NSWindow === remoteWindowController?.window else { return }
-        remoteScrollView?.layer?.cornerRadius = RemoteWindowChromeMetrics.remoteCanvasCornerRadius
+        guard let window = notification.object as? NSWindow,
+              window === remoteWindowController?.window else { return }
+        applyFullScreenPresentation(isFullScreen: false)
+        if closesAfterFullScreenExit {
+            closesAfterFullScreenExit = false
+            window.close()
+        }
+    }
+
+    func applyFullScreenPresentation(isFullScreen: Bool) {
+        let immersive = isFullScreen && immersiveFullScreenEnabled
+        guard remoteContainerView?.isFullScreenPresentation != isFullScreen
+                || remoteContainerView?.isImmersiveFullScreenPresentation != immersive else {
+            return
+        }
+        remoteContainerView?.setFullScreenPresentation(
+            isFullScreen,
+            immersive: immersive
+        )
+        remoteWindowController?.window?.contentView?.layoutSubtreeIfNeeded()
+        layoutCanvasForResolution()
+        guard resolution == .fitWindow else { return }
+        requestSelectedResolution(force: true)
     }
 
     private func applyResolutionMode(requestRemoteResolution: Bool) {
@@ -1572,9 +1759,8 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
             window.collectionBehavior.remove(.fullScreenPrimary)
         }
         layoutCanvasForResolution(resizeWindow: resolution != .fitWindow)
-        resolutionToolbarButton?.selectItem(
-            at: RemoteResolutionOption.allCases.firstIndex(of: resolution) ?? 0
-        )
+        remoteToolbar?.updateResolution(resolution)
+        remoteToolbar?.setFullScreenAvailable(resolution == .fitWindow)
         if requestRemoteResolution {
             requestSelectedResolution(force: true)
         }

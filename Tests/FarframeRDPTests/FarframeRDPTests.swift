@@ -113,8 +113,61 @@ final class FarframeRDPTests: XCTestCase {
         withExtendedLifetime(observation) {}
     }
 
-    func testSettingsSidebarHasStableNonCollapsibleWidthAndDestinations() {
-        XCTAssertEqual(SettingsLayout.sidebarWidth, 220)
+    func testMainWindowVisibilityControllerHidesAndRestoresTheSameWindow() {
+        let controller = MainWindowVisibilityController()
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        controller.attach(window: window)
+        window.orderFront(nil)
+
+        controller.hideForRemoteSession()
+
+        XCTAssertTrue(controller.isHiddenForRemoteSession)
+        XCTAssertFalse(window.isVisible)
+        XCTAssertTrue(controller.window === window)
+
+        controller.restoreAfterRemoteSession()
+
+        XCTAssertFalse(controller.isHiddenForRemoteSession)
+        XCTAssertTrue(window.isVisible)
+        XCTAssertTrue(controller.window === window)
+        window.orderOut(nil)
+    }
+
+    func testConnectionLibrarySynchronizesMainWindowWithRemoteSessionLifecycle() throws {
+        let sourceURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Sources/FarframeRDP/ConnectionLibraryView.swift")
+        let source = try String(contentsOf: sourceURL, encoding: .utf8)
+
+        XCTAssertTrue(source.contains("mainWindowVisibility.hideForRemoteSession()"))
+        XCTAssertGreaterThanOrEqual(
+            source.components(separatedBy: "mainWindowVisibility.restoreAfterRemoteSession()").count - 1,
+            3
+        )
+    }
+
+    func testRemoteWindowClosePolicyExitsFullScreenBeforeClosing() {
+        XCTAssertFalse(
+            RemoteWindowClosePolicy.requiresFullScreenExit(styleMask: [.titled, .resizable])
+        )
+        XCTAssertTrue(
+            RemoteWindowClosePolicy.requiresFullScreenExit(
+                styleMask: [.titled, .resizable, .fullScreen]
+            )
+        )
+    }
+
+    func testSettingsSidebarUsesMainWindowNavigationWidthsAndDestinations() {
+        XCTAssertEqual(SettingsLayout.minimumSidebarWidth, 220)
+        XCTAssertEqual(SettingsLayout.idealSidebarWidth, 250)
+        XCTAssertEqual(SettingsLayout.maximumSidebarWidth, 320)
         XCTAssertEqual(
             SettingsDestination.allCases,
             [.general, .network, .trackpad, .keyboard]
@@ -123,6 +176,56 @@ final class FarframeRDPTests: XCTestCase {
         XCTAssertEqual(SettingsDestination.network.systemImage, "network")
         XCTAssertEqual(SettingsDestination.trackpad.systemImage, "hand.draw")
         XCTAssertEqual(SettingsDestination.keyboard.title, "\u{952E}\u{76D8}\u{4E0E}\u{5FEB}\u{6377}\u{952E}")
+    }
+
+    func testAboutWindowUsesAStableModernSwiftUILayout() {
+        XCTAssertEqual(FarframeWindowID.about, "about")
+        XCTAssertEqual(AboutWindowLayout.width, 520)
+        XCTAssertEqual(AboutWindowLayout.height, 500)
+        XCTAssertEqual(AboutWindowLayout.panelCornerRadius, 18)
+    }
+
+    func testAuxiliaryWindowsUseTheMainWindowFullSizeChromeConfiguration() throws {
+        let projectRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let visualDesignSource = try String(
+            contentsOf: projectRoot.appendingPathComponent("Sources/FarframeRDP/VisualDesign.swift"),
+            encoding: .utf8
+        )
+        let settingsSource = try String(
+            contentsOf: projectRoot.appendingPathComponent("Sources/FarframeRDP/SettingsView.swift"),
+            encoding: .utf8
+        )
+
+        XCTAssertTrue(visualDesignSource.contains("window.styleMask.insert(.fullSizeContentView)"))
+        XCTAssertTrue(visualDesignSource.contains("window.titlebarAppearsTransparent = true"))
+        XCTAssertTrue(visualDesignSource.contains("window.titlebarSeparatorStyle = .none"))
+        XCTAssertTrue(visualDesignSource.contains("FarframeWindowChromeMetrics.outerCornerRadius"))
+        XCTAssertTrue(settingsSource.contains("NavigationSplitView"))
+        XCTAssertTrue(settingsSource.contains(".navigationSplitViewColumnWidth("))
+        XCTAssertTrue(settingsSource.contains(".background(.ultraThinMaterial)"))
+        XCTAssertFalse(settingsSource.contains("TextField(\"搜索\""))
+    }
+
+    func testApplicationReplacesTheLegacyAboutPanelWithSwiftUIWindow() throws {
+        let projectRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let appSource = try String(
+            contentsOf: projectRoot.appendingPathComponent("Sources/FarframeRDP/FarframeRDPApp.swift"),
+            encoding: .utf8
+        )
+        let aboutSource = try String(
+            contentsOf: projectRoot.appendingPathComponent("Sources/FarframeRDP/AboutView.swift"),
+            encoding: .utf8
+        )
+
+        XCTAssertTrue(appSource.contains("Window(\"关于 Farframe RDP\", id: FarframeWindowID.about)"))
+        XCTAssertTrue(aboutSource.contains("CommandGroup(replacing: .appInfo)"))
+        XCTAssertTrue(aboutSource.contains(".farframeWindowSurface()"))
     }
 
     func testConnectionLibraryUsesOnlyTheSystemSidebarToggle() throws {
@@ -138,11 +241,29 @@ final class FarframeRDPTests: XCTestCase {
         XCTAssertFalse(source.contains("NSSplitViewController.toggleSidebar"))
     }
 
-    func testApplicationTerminatesAfterLastWindowCloses() {
+    func testConnectionLibraryHidesWindowToolbarBackground() throws {
+        let projectRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let sourceURL = projectRoot
+            .appendingPathComponent("Sources/FarframeRDP/ConnectionLibraryView.swift")
+        let source = try String(contentsOf: sourceURL, encoding: .utf8)
+
+        XCTAssertTrue(source.contains(".toolbarBackground(.hidden, for: .windowToolbar)"))
+    }
+
+    func testApplicationStaysActiveAndHandlesReopenAfterLastWindowCloses() {
         let delegate = FarframeApplicationDelegate()
 
-        XCTAssertTrue(
+        XCTAssertFalse(
             delegate.applicationShouldTerminateAfterLastWindowClosed(NSApplication.shared)
+        )
+        XCTAssertTrue(
+            delegate.applicationShouldHandleReopen(
+                NSApplication.shared,
+                hasVisibleWindows: false
+            )
         )
     }
 
@@ -431,41 +552,123 @@ final class FarframeRDPTests: XCTestCase {
         XCTAssertTrue(manager.remoteViewportBackgroundIsTransparent)
         XCTAssertTrue(manager.usesImmersiveWindowChrome)
         XCTAssertTrue(manager.usesUnifiedWindowChromeMaterial)
-        XCTAssertTrue(manager.usesDefaultOuterWindowCornerStyle)
+        XCTAssertTrue(manager.windowUsesRemoteCanvasCornerStyle)
+        XCTAssertTrue(manager.windowAndCanvasCornerRadiiMatch)
         XCTAssertEqual(
             manager.remoteCanvasCornerRadius,
             RemoteWindowChromeMetrics.remoteCanvasCornerRadius
         )
         XCTAssertTrue(manager.isRemoteWindowResizable)
-        XCTAssertFalse(manager.isFloatingToolbarVisible)
-        XCTAssertFalse(manager.isWindowChromeBackgroundVisible)
-        XCTAssertTrue(manager.hasNativeWindowShadow)
-        XCTAssertTrue(manager.standardWindowButtonsAreHidden)
-        let hiddenToolbarViewport = try XCTUnwrap(manager.remoteViewportSize)
-        let hiddenToolbarCanvas = try XCTUnwrap(manager.remoteCanvasSize)
-        let requestCountBeforeToolbarReveal = viewportRequests.count
-        manager.setFloatingToolbarVisible(true)
         XCTAssertTrue(manager.isFloatingToolbarVisible)
         XCTAssertTrue(manager.isWindowChromeBackgroundVisible)
         XCTAssertTrue(manager.hasNativeWindowShadow)
         XCTAssertFalse(manager.standardWindowButtonsAreHidden)
-        XCTAssertEqual(manager.standardWindowButtonVerticalOffsets.count, 3)
-        XCTAssertTrue(
-            manager.standardWindowButtonVerticalOffsets.allSatisfy { abs($0) <= 0.5 }
+        XCTAssertFalse(manager.usesFullScreenToolbarPresentation)
+        XCTAssertTrue(manager.hasDisconnectToolbarButton)
+        XCTAssertTrue(manager.hasFullScreenToolbarButton)
+        XCTAssertTrue(manager.toolbarUsesMainWindowCapsuleControlStyle)
+        XCTAssertTrue(manager.remoteToolbarUsesRequestedMenuButtonContent)
+        XCTAssertTrue(manager.remoteToolbarActionMenusUseStandardGlassButtons)
+        XCTAssertTrue(manager.remoteToolbarTitleIsLeftAligned)
+        XCTAssertTrue(manager.remoteToolbarUsesRequestedControlOrder)
+        XCTAssertTrue(manager.remoteToolbarUsesHomeWindowButtonShapes)
+        XCTAssertEqual(manager.remoteToolbarPrimaryControlHeights.count, 4)
+        XCTAssertTrue(manager.remoteToolbarPrimaryControlHeights.allSatisfy {
+            abs($0 - RemoteToolbarControlMetrics.controlHeight) <= 0.5
+        })
+        XCTAssertEqual(
+            try XCTUnwrap(manager.remoteCanvasTopInset),
+            RemoteWindowChromeMetrics.windowedTopHeight,
+            accuracy: 0.5
         )
-        let visibleToolbarViewport = try XCTUnwrap(manager.remoteViewportSize)
-        XCTAssertEqual(visibleToolbarViewport.width, hiddenToolbarViewport.width, accuracy: 0.5)
-        XCTAssertEqual(visibleToolbarViewport.height, hiddenToolbarViewport.height, accuracy: 0.5)
-        XCTAssertEqual(manager.remoteCanvasSize, hiddenToolbarCanvas)
-        XCTAssertEqual(viewportRequests.count, requestCountBeforeToolbarReveal)
+        let windowedToolbarViewport = try XCTUnwrap(manager.remoteViewportSize)
+        let windowedToolbarCanvas = try XCTUnwrap(manager.remoteCanvasSize)
+        let requestCountBeforeVisibilityChange = viewportRequests.count
         manager.setFloatingToolbarVisible(false)
         XCTAssertFalse(manager.isFloatingToolbarVisible)
         XCTAssertFalse(manager.isWindowChromeBackgroundVisible)
         XCTAssertTrue(manager.hasNativeWindowShadow)
         XCTAssertTrue(manager.standardWindowButtonsAreHidden)
-        XCTAssertEqual(manager.remoteViewportSize, hiddenToolbarViewport)
-        XCTAssertEqual(manager.remoteCanvasSize, hiddenToolbarCanvas)
-        XCTAssertEqual(viewportRequests.count, requestCountBeforeToolbarReveal)
+        XCTAssertEqual(try XCTUnwrap(manager.remoteToolbarFrame).height, 0, accuracy: 0.5)
+        XCTAssertEqual(manager.remoteViewportSize, windowedToolbarViewport)
+        XCTAssertEqual(manager.remoteCanvasSize, windowedToolbarCanvas)
+        XCTAssertEqual(viewportRequests.count, requestCountBeforeVisibilityChange)
+
+        manager.setFloatingToolbarVisible(true)
+        XCTAssertTrue(manager.isFloatingToolbarVisible)
+        XCTAssertTrue(manager.isWindowChromeBackgroundVisible)
+        XCTAssertFalse(manager.standardWindowButtonsAreHidden)
+        XCTAssertEqual(
+            try XCTUnwrap(manager.remoteToolbarFrame).height,
+            RemoteWindowChromeMetrics.toolbarHeight,
+            accuracy: 0.5
+        )
+        XCTAssertEqual(manager.standardWindowButtonVerticalOffsets.count, 3)
+        XCTAssertTrue(
+            manager.standardWindowButtonVerticalOffsets.allSatisfy { abs($0) <= 0.5 }
+        )
+        XCTAssertEqual(manager.remoteViewportSize, windowedToolbarViewport)
+        XCTAssertEqual(manager.remoteCanvasSize, windowedToolbarCanvas)
+        XCTAssertEqual(viewportRequests.count, requestCountBeforeVisibilityChange)
+
+        manager.applyFullScreenPresentation(isFullScreen: true)
+        XCTAssertTrue(manager.usesFullScreenToolbarPresentation)
+        XCTAssertFalse(manager.isFloatingToolbarVisible)
+        XCTAssertFalse(manager.isWindowChromeBackgroundVisible)
+        XCTAssertTrue(manager.hasNativeWindowShadow)
+        XCTAssertTrue(manager.standardWindowButtonsAreHidden)
+        XCTAssertEqual(try XCTUnwrap(manager.remoteCanvasTopInset), 0, accuracy: 0.5)
+        XCTAssertEqual(try XCTUnwrap(manager.remoteCanvasCornerRadius), 0, accuracy: 0.5)
+        let fullScreenToolbarFrame = try XCTUnwrap(manager.remoteToolbarFrame)
+        let fullScreenContainerBounds = try XCTUnwrap(manager.remoteContainerBounds)
+        XCTAssertEqual(
+            fullScreenToolbarFrame.height,
+            RemoteWindowChromeMetrics.immersiveFullScreenToolbarHeight,
+            accuracy: 0.5
+        )
+        XCTAssertTrue(manager.usesImmersiveFullScreenToolbarPresentation)
+        XCTAssertTrue(manager.remoteToolbarTitleIsLeftAligned)
+        XCTAssertEqual(try XCTUnwrap(manager.remoteToolbarOpacity), 1, accuracy: 0.001)
+        XCTAssertEqual(
+            fullScreenToolbarFrame.midX,
+            fullScreenContainerBounds.midX,
+            accuracy: 0.5
+        )
+        XCTAssertLessThanOrEqual(
+            fullScreenContainerBounds.maxY - fullScreenToolbarFrame.maxY,
+            -RemoteWindowChromeMetrics.immersiveFullScreenToolbarHeight
+        )
+        XCTAssertFalse(manager.toolbarUsesSolidFullScreenBackground)
+        XCTAssertTrue(manager.toolbarUsesLiquidGlassFullScreenBackground)
+        XCTAssertTrue(manager.toolbarUsesAdaptiveNeutralBackground)
+        XCTAssertTrue(manager.toolbarFullScreenShadowIsVisible)
+        manager.setFloatingToolbarVisible(true)
+        XCTAssertTrue(manager.isFloatingToolbarVisible)
+        XCTAssertEqual(try XCTUnwrap(manager.remoteCanvasTopInset), 0, accuracy: 0.5)
+        let visibleFullScreenToolbarFrame = try XCTUnwrap(manager.remoteToolbarFrame)
+        XCTAssertEqual(
+            fullScreenContainerBounds.maxY - visibleFullScreenToolbarFrame.maxY,
+            RemoteWindowChromeMetrics.fullScreenToolbarInset,
+            accuracy: 0.5
+        )
+        manager.setFloatingToolbarVisible(false)
+        XCTAssertFalse(manager.isFloatingToolbarVisible)
+
+        manager.applyFullScreenPresentation(isFullScreen: false)
+        XCTAssertFalse(manager.usesFullScreenToolbarPresentation)
+        XCTAssertTrue(manager.isFloatingToolbarVisible)
+        XCTAssertTrue(manager.isWindowChromeBackgroundVisible)
+        XCTAssertFalse(manager.standardWindowButtonsAreHidden)
+        XCTAssertEqual(
+            try XCTUnwrap(manager.remoteCanvasTopInset),
+            RemoteWindowChromeMetrics.windowedTopHeight,
+            accuracy: 0.5
+        )
+        XCTAssertEqual(
+            try XCTUnwrap(manager.remoteCanvasCornerRadius),
+            RemoteWindowChromeMetrics.remoteCanvasCornerRadius,
+            accuracy: 0.5
+        )
         XCTAssertEqual(manager.shortcutCaptureStatus, .basic)
         XCTAssertFalse(viewportRequests.isEmpty)
         let immediateRequestCount = viewportRequests.count
@@ -571,21 +774,75 @@ final class FarframeRDPTests: XCTestCase {
         XCTAssertEqual(manager.shortcutCaptureStatus, .inactive)
     }
 
-    func testRemoteWindowChromeReservesCompactStableToolbarArea() {
-        XCTAssertEqual(RemoteWindowChromeMetrics.reservedTopHeight, 40)
+    func testRemoteWindowChromeSupportsWindowedAndFullScreenToolbarLayouts() {
+        XCTAssertEqual(RemoteWindowChromeMetrics.windowedTopHeight, 52)
         XCTAssertEqual(RemoteWindowChromeMetrics.horizontalContentInset, 0)
         XCTAssertEqual(RemoteWindowChromeMetrics.bottomContentInset, 0)
         XCTAssertEqual(RemoteWindowChromeMetrics.toolbarHeight, 34)
-        XCTAssertEqual(RemoteWindowChromeMetrics.edgeRevealWidth, 12)
+        XCTAssertEqual(RemoteWindowChromeMetrics.immersiveFullScreenToolbarHeight, 52)
+        XCTAssertEqual(RemoteWindowChromeMetrics.standardFullScreenToolbarHeight, 52)
+        XCTAssertEqual(RemoteWindowChromeMetrics.fullScreenToolbarHeight(immersive: true), 52)
+        XCTAssertEqual(RemoteWindowChromeMetrics.fullScreenToolbarHeight(immersive: false), 52)
+        XCTAssertEqual(RemoteWindowChromeMetrics.fullScreenToolbarWidth, 840)
+        XCTAssertEqual(RemoteWindowChromeMetrics.fullScreenToolbarInset, 8)
+        XCTAssertEqual(RemoteWindowChromeMetrics.fullScreenRevealZoneHeight, 12)
+        XCTAssertEqual(RemoteWindowChromeMetrics.windowedRevealZoneHeight, 52)
+        XCTAssertEqual(
+            RemoteWindowChromeMetrics.fullScreenToolbarHideDelay,
+            .milliseconds(1_500)
+        )
         XCTAssertEqual(RemoteWindowChromeMetrics.remoteCanvasCornerRadius, 24)
+        XCTAssertEqual(RemoteToolbarControlMetrics.controlHeight, 32)
+        XCTAssertEqual(RemoteToolbarControlMetrics.iconButtonWidth, 32)
+        XCTAssertEqual(RemoteToolbarControlMetrics.actionsSpacing, 8)
+        XCTAssertEqual(RemoteToolbarControlMetrics.windowedTitleLeadingInset, 120)
+        XCTAssertEqual(RemoteToolbarControlMetrics.fullScreenHorizontalInset, 12)
 
         let viewportSize = CGSize(width: 1024, height: 640)
         let contentSize = RemoteWindowChromeMetrics.contentSize(forViewport: viewportSize)
 
-        XCTAssertEqual(contentSize, CGSize(width: 1024, height: 680))
+        XCTAssertEqual(contentSize, CGSize(width: 1024, height: 692))
         XCTAssertEqual(
             RemoteWindowChromeMetrics.viewportSize(forContent: contentSize),
             viewportSize
+        )
+    }
+
+    func testFullScreenToolbarAvoidsMenuBarSafeAreaAndContentLayout() {
+        XCTAssertEqual(
+            RemoteToolbarLayoutPolicy.fullScreenTopInset(
+                menuBarHeight: 24,
+                safeAreaTopInset: 38,
+                contentLayoutTopInset: 52
+            ),
+            84
+        )
+        XCTAssertEqual(
+            RemoteToolbarLayoutPolicy.fullScreenTopInset(
+                menuBarHeight: 24,
+                safeAreaTopInset: 0,
+                contentLayoutTopInset: 0
+            ),
+            32
+        )
+        XCTAssertEqual(
+            RemoteToolbarLayoutPolicy.fullScreenTopInset(
+                menuBarHeight: 24,
+                safeAreaTopInset: 0,
+                contentLayoutTopInset: 0,
+                nativeTitlebarFallbackHeight: 40
+            ),
+            72
+        )
+        XCTAssertEqual(
+            RemoteToolbarLayoutPolicy.fullScreenTopInset(
+                menuBarHeight: 24,
+                safeAreaTopInset: 38,
+                contentLayoutTopInset: 52,
+                nativeTitlebarFallbackHeight: 40,
+                immersive: true
+            ),
+            46
         )
     }
 
@@ -643,6 +900,204 @@ final class FarframeRDPTests: XCTestCase {
         XCTAssertFalse(RemoteToolbarInteractionPolicy.togglesWindowZoom(clickCount: 1))
         XCTAssertTrue(RemoteToolbarInteractionPolicy.togglesWindowZoom(clickCount: 2))
         XCTAssertFalse(RemoteToolbarInteractionPolicy.togglesWindowZoom(clickCount: 3))
+    }
+
+    func testFullScreenToolbarRemainsVisibleWhenPointerEntersMenuBarArea() {
+        XCTAssertTrue(
+            RemoteToolbarVisibilityPolicy.keepsVisibleWhenPointerExits(
+                locationY: 900,
+                containerMaximumY: 900
+            )
+        )
+        XCTAssertTrue(
+            RemoteToolbarVisibilityPolicy.keepsVisibleWhenPointerExits(
+                locationY: 912,
+                containerMaximumY: 900
+            )
+        )
+        XCTAssertFalse(
+            RemoteToolbarVisibilityPolicy.keepsVisibleWhenPointerExits(
+                locationY: -1,
+                containerMaximumY: 900
+            )
+        )
+    }
+
+    func testFullScreenToolbarSafetyRegionBridgesTopEdgeAndToolbar() {
+        let toolbarFrame = CGRect(x: 300, y: 780, width: 840, height: 34)
+        let region = RemoteToolbarVisibilityPolicy.safetyRegion(
+            around: toolbarFrame,
+            containerMaximumY: 900
+        )
+
+        XCTAssertEqual(region.minX, 272)
+        XCTAssertEqual(region.maxX, 1_168)
+        XCTAssertEqual(region.minY, 756)
+        XCTAssertEqual(region.maxY, 900)
+        XCTAssertTrue(
+            RemoteToolbarVisibilityPolicy.keepsVisible(
+                pointerLocation: CGPoint(x: 720, y: 850),
+                toolbarFrame: toolbarFrame,
+                containerMaximumY: 900,
+                revealZoneHeight: 12
+            )
+        )
+        XCTAssertTrue(
+            RemoteToolbarVisibilityPolicy.keepsVisible(
+                pointerLocation: CGPoint(x: 280, y: 770),
+                toolbarFrame: toolbarFrame,
+                containerMaximumY: 900,
+                revealZoneHeight: 12
+            )
+        )
+        XCTAssertFalse(
+            RemoteToolbarVisibilityPolicy.keepsVisible(
+                pointerLocation: CGPoint(x: 100, y: 700),
+                toolbarFrame: toolbarFrame,
+                containerMaximumY: 900,
+                revealZoneHeight: 12
+            )
+        )
+    }
+
+    func testStandardAndImmersiveFullScreenUseUnifiedToolbarHeight() throws {
+        let manager = RemoteSessionWindowManager()
+        manager.immersiveFullScreenEnabled = false
+        manager.openRemoteWindow()
+
+        manager.applyFullScreenPresentation(isFullScreen: true)
+        XCTAssertFalse(manager.usesImmersiveFullScreenToolbarPresentation)
+        XCTAssertEqual(
+            try XCTUnwrap(manager.remoteToolbarFrame).height,
+            RemoteWindowChromeMetrics.standardFullScreenToolbarHeight,
+            accuracy: 0.5
+        )
+
+        manager.applyFullScreenPresentation(isFullScreen: false)
+        manager.immersiveFullScreenEnabled = true
+        manager.applyFullScreenPresentation(isFullScreen: true)
+        XCTAssertTrue(manager.usesImmersiveFullScreenToolbarPresentation)
+        XCTAssertEqual(
+            try XCTUnwrap(manager.remoteToolbarFrame).height,
+            RemoteWindowChromeMetrics.immersiveFullScreenToolbarHeight,
+            accuracy: 0.5
+        )
+        manager.setFloatingToolbarVisible(true)
+        XCTAssertEqual(try XCTUnwrap(manager.remoteToolbarOpacity), 1, accuracy: 0.001)
+        let toolbarFrame = try XCTUnwrap(manager.remoteToolbarFrame)
+        let safetyRegion = try XCTUnwrap(manager.remoteToolbarSafetyRegion)
+        XCTAssertGreaterThan(safetyRegion.width, toolbarFrame.width)
+        XCTAssertLessThan(safetyRegion.minY, toolbarFrame.minY)
+        manager.closeRemoteWindow()
+    }
+
+    func testRemoteToolbarDisconnectUsesSessionCancellationCallback() {
+        let manager = RemoteSessionWindowManager()
+        var disconnectRequested = false
+        manager.onDisconnectRequested = {
+            disconnectRequested = true
+        }
+
+        manager.openRemoteWindow()
+        XCTAssertTrue(manager.hasDisconnectToolbarButton)
+        manager.performToolbarDisconnect()
+
+        XCTAssertTrue(disconnectRequested)
+        manager.closeRemoteWindow()
+    }
+
+    func testFullScreenToolbarButtonRequestsPresentationToggle() {
+        let toolbar = RemoteSessionToolbarView(title: "测试会话", resolution: .fitWindow)
+        var toggleRequested = false
+        toolbar.onToggleFullScreen = {
+            toggleRequested = true
+        }
+
+        XCTAssertTrue(toolbar.hasFullScreenButton)
+        XCTAssertEqual(toolbar.displayedFullScreenButtonTitle, "进入全屏")
+        toolbar.performToggleFullScreen()
+
+        XCTAssertTrue(toggleRequested)
+        toolbar.setPresentation(.fullScreenOverlay)
+        XCTAssertEqual(toolbar.displayedFullScreenButtonTitle, "退出全屏")
+    }
+
+    func testResolutionGlassButtonPreservesMenuSelectionCallback() {
+        let toolbar = RemoteSessionToolbarView(title: "测试会话", resolution: .fitWindow)
+        var selectedResolution: RemoteResolutionOption?
+        toolbar.onResolutionChange = {
+            selectedResolution = $0
+        }
+
+        XCTAssertTrue(toolbar.actionMenusUseStandardGlassButtons)
+        toolbar.performResolutionSelection(.size1920x1080)
+
+        XCTAssertEqual(selectedResolution, .size1920x1080)
+        XCTAssertTrue(
+            toolbar.displayedResolutionButtonTitle.contains(
+                RemoteResolutionOption.size1920x1080.title
+            )
+        )
+        XCTAssertEqual(toolbar.displayedDisconnectButtonTitle, "断开")
+    }
+
+    func testFullScreenNativeTitlebarPresentationIsSuppressedAndRestored() {
+        let manager = RemoteSessionWindowManager()
+        manager.openRemoteWindow()
+
+        manager.applyFullScreenPresentation(isFullScreen: true)
+        XCTAssertTrue(manager.nativeTitlebarIsSuppressedForFullScreen)
+
+        manager.applyFullScreenPresentation(isFullScreen: false)
+        XCTAssertFalse(manager.nativeTitlebarIsSuppressedForFullScreen)
+        XCTAssertTrue(manager.usesImmersiveWindowChrome)
+        manager.closeRemoteWindow()
+    }
+
+    func testImmersiveFullScreenPresentationIsEnabledByDefault() {
+        let manager = RemoteSessionWindowManager()
+
+        XCTAssertTrue(manager.immersiveFullScreenEnabled)
+    }
+
+    func testImmersiveFullScreenPresentationHidesSystemChrome() {
+        let proposed: NSApplication.PresentationOptions = [
+            .fullScreen,
+            .autoHideDock,
+            .autoHideMenuBar,
+            .autoHideToolbar,
+        ]
+
+        let options = RemoteFullScreenPresentationPolicy.options(
+            proposed: proposed,
+            immersive: true
+        )
+
+        XCTAssertTrue(options.contains(.fullScreen))
+        XCTAssertTrue(options.contains(.hideDock))
+        XCTAssertTrue(options.contains(.hideMenuBar))
+        XCTAssertFalse(options.contains(.autoHideDock))
+        XCTAssertFalse(options.contains(.autoHideMenuBar))
+        XCTAssertFalse(options.contains(.autoHideToolbar))
+        XCTAssertFalse(options.contains(.disableProcessSwitching))
+        XCTAssertFalse(options.contains(.disableForceQuit))
+        XCTAssertFalse(options.contains(.disableSessionTermination))
+    }
+
+    func testStandardFullScreenPresentationPreservesSystemProposal() {
+        let proposed: NSApplication.PresentationOptions = [
+            .fullScreen,
+            .autoHideDock,
+            .autoHideMenuBar,
+        ]
+
+        XCTAssertEqual(
+            RemoteFullScreenPresentationPolicy.options(
+                proposed: proposed,
+                immersive: false
+            ),
+            proposed
+        )
     }
 
     func testToolsInstallerMenuOffersClipboardAndFinderActions() {
@@ -733,6 +1188,8 @@ final class FarframeRDPTests: XCTestCase {
     func testClipboardTransferPinsRemoteToolbarUntilProgressClears() {
         let manager = RemoteSessionWindowManager()
         manager.openRemoteWindow()
+        manager.applyFullScreenPresentation(isFullScreen: true)
+        XCTAssertFalse(manager.floatingToolbarIsVisible)
 
         manager.updateClipboardFileTransfer(
             progress: ClipboardTransferProgress(
