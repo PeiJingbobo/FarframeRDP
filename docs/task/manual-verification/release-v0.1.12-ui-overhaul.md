@@ -52,5 +52,22 @@
 ## 当前执行状态
 
 - UI 实现提交：`fc9e398`。
-- 本地完整测试、干净 worktree Release 打包、正式标签工作流、下载后产物验证：待执行。
-- 正式下载版 GUI 与真实 RDP 人工验收：待执行。
+- 发布提交与标签目标：`5dcbd31` / `v0.1.12`。
+- 本地干净 worktree 验证：通过。
+  - `scripts/validate-release-version.sh v0.1.12`、固定工具链检查与发布安全检查通过。
+  - 从固定清单重新构建 arm64、x86_64 与 Universal 原生依赖成功。
+  - 完整 Xcode 测试共 176 项通过、0 失败（Core 14、App 152、Bridge 10）。
+  - 本地 Universal Release 构建、严格 ad-hoc 签名、自包含运行时、DMG 与内嵌 Tools 校验通过。
+  - 从本地 DMG 复制到 DerivedData 外后启动冒烟检查通过，进程正常运行 5 秒。
+- GitHub Actions：通过，运行记录为 <https://github.com/PeiJingbobo/FarframeRDP/actions/runs/32998704008>。
+  - Windows Tools arm64、Windows Tools x64、Universal DMG 与 Release 发布任务全部成功。
+- GitHub Release：<https://github.com/PeiJingbobo/FarframeRDP/releases/tag/v0.1.12>，非草稿、非预发布。
+  - `FarframeRDP-0.1.12-universal.dmg`：SHA-256 `a4fc144f795b6c1a02c561fada2d361f7af1d65fe973f0691ddec9a194e3c992`。
+  - `FarframeTools-0.1.4-windows-x64.msi`：SHA-256 `4033763d8f2dae26e20044eb746918bc800fdacadac5efcd64ed1278a7fae73f`。
+  - `FarframeTools-0.1.4-windows-arm64.msi`：SHA-256 `fd5a8fcbb465ab12ba68c4a63b21a151dd1b975fb2a142615737e1aab3b2ea77`。
+- 下载后正式产物验证：通过。
+  - 三份发布校验文件均匹配，DMG 校验与挂载通过。
+  - Bundle 版本为 0.1.12，可执行文件包含 x86_64 与 arm64，严格签名和自包含运行时检查通过。
+  - DMG 内嵌的 x64/arm64 Tools MSI 与对应独立 Release 资产逐字节一致。
+  - 从下载版 DMG 复制到 DerivedData 外后启动冒烟检查通过，进程正常运行 5 秒。
+- 正式下载版的视觉 GUI 检查与真实 Windows TLS/NLA RDP 连接人工验收：未执行；需要具备安全测试配置的操作者完成上述 GUI 与真实连接步骤。
