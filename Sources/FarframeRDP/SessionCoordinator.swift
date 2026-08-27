@@ -119,6 +119,7 @@ private enum ConnectionWorkerEvent: Sendable {
     case rdpeiResumed
     case rdpeiChannelDisconnected
     case toolsConnectionState(ToolsConnectionState)
+    case remoteAppLaunchFailed(ConnectionFailure)
     case failed(ConnectionFailure)
     case finished
 }
@@ -333,7 +334,10 @@ private func copiedString(_ pointer: UnsafePointer<CChar>?) -> String {
     return String(cString: pointer)
 }
 
-private func localizedConnectionFailure(_ failure: FFRConnectionFailure) -> String {
+private func localizedConnectionFailure(
+    _ failure: FFRConnectionFailure,
+    nativeCode: UInt32 = 0
+) -> String {
     switch failure {
     case FFR_CONNECTION_FAILURE_DNS:
         String(localized: "无法解析主机名。")
@@ -359,6 +363,21 @@ private func localizedConnectionFailure(_ failure: FFRConnectionFailure) -> Stri
         String(localized: "RD Gateway 身份认证失败。")
     case FFR_CONNECTION_FAILURE_GATEWAY_ACCESS_DENIED:
         String(localized: "RD Gateway 拒绝访问目标电脑。")
+    case FFR_CONNECTION_FAILURE_REMOTE_APP:
+        switch nativeCode {
+        case 1:
+            String(localized: "RemoteApp 启动失败：服务器的 RemoteApp 组件未就绪。")
+        case 2:
+            String(localized: "RemoteApp 启动失败：服务器无法解析应用请求。")
+        case 3:
+            String(localized: "RemoteApp 启动失败：服务器策略阻止了该程序。请发布应用并填写 ||别名，或由管理员允许未列出的 RemoteApp 程序。")
+        case 5:
+            String(localized: "RemoteApp 启动失败：服务器找不到指定程序。")
+        case 7:
+            String(localized: "RemoteApp 启动失败：远程会话已锁定。")
+        default:
+            String(localized: "RemoteApp 启动失败。请确认程序已在服务器发布、路径正确且当前账户有权运行。")
+        }
     default:
         String(localized: "发生未知连接错误。")
     }
@@ -1377,10 +1396,24 @@ private final class ConnectionWorker: @unchecked Sendable {
             )
         case FFR_EVENT_TOOLS_CHANNEL_CLOSED:
             handler(id, .toolsConnectionState(.unavailable))
+        case FFR_EVENT_REMOTE_APP_EXECUTION_FAILED:
+            handler(
+                id,
+                .remoteAppLaunchFailed(ConnectionFailure(
+                    message: localizedConnectionFailure(
+                        event.failure,
+                        nativeCode: event.nativeErrorCode
+                    ),
+                    nativeCode: event.nativeErrorCode
+                ))
+            )
         case FFR_EVENT_FAILED:
             lock.lock()
             attemptFailure = ConnectionFailure(
-                message: localizedConnectionFailure(event.failure),
+                message: localizedConnectionFailure(
+                    event.failure,
+                    nativeCode: event.nativeErrorCode
+                ),
                 nativeCode: event.nativeErrorCode,
                 retriableAfterEstablishedSession: event.failure == FFR_CONNECTION_FAILURE_NETWORK
             )
@@ -1865,6 +1898,7 @@ final class SessionCoordinator: ObservableObject {
     var onClipboardFileTransferConfirmationCancellation: (@MainActor () -> Void)?
     var onDynamicResolutionReady: (@MainActor () -> Void)?
     var onToolsConnectionStateChange: (@MainActor (ToolsConnectionState) -> Void)?
+    var onRemoteAppLaunchFailure: (@MainActor (ConnectionFailure) -> Void)?
     var localClipboardContentProvider: (@MainActor () -> ClipboardPayloadSet)?
 
     private var stateMachine = SessionStateMachine()
@@ -2275,8 +2309,17 @@ final class SessionCoordinator: ObservableObject {
                     "Tools channel ready capabilities=\(capabilities, privacy: .public)"
                 )
             }
+        case let .remoteAppLaunchFailed(failure):
+            self.failure = failure
+            FarframeLog.logger(for: .session).error(
+                "RemoteApp launch rejected; connection remains active; nativeCode=0x\(String(failure.nativeCode, radix: 16, uppercase: true), privacy: .public)"
+            )
+            onRemoteAppLaunchFailure?(failure)
         case let .failed(failure):
             self.failure = failure
+            FarframeLog.logger(for: .session).error(
+                "Remote session failed; nativeCode=0x\(String(failure.nativeCode, radix: 16, uppercase: true), privacy: .public)"
+            )
             transition(id: id, to: .failed)
         case .finished:
             onClipboardFileTransferConfirmationCancellation?()

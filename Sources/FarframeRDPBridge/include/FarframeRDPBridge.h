@@ -52,7 +52,10 @@ typedef enum FFRConnectionFailure {
     FFR_CONNECTION_FAILURE_CANCELLED = 9,
     FFR_CONNECTION_FAILURE_SECURITY_NEGOTIATION = 10,
     FFR_CONNECTION_FAILURE_GATEWAY_AUTHENTICATION = 11,
-    FFR_CONNECTION_FAILURE_GATEWAY_ACCESS_DENIED = 12
+    FFR_CONNECTION_FAILURE_GATEWAY_ACCESS_DENIED = 12,
+    /// The RAIL channel could not launch the configured RemoteApp. The event's
+    /// native error contains the server RAIL execution result when available.
+    FFR_CONNECTION_FAILURE_REMOTE_APP = 13
 } FFRConnectionFailure;
 
 typedef enum FFRSecurityProtocol {
@@ -102,7 +105,11 @@ typedef enum FFREventType {
     /// contains the negotiated FFR_TOOLS_CAPABILITY_* bit mask.
     FFR_EVENT_TOOLS_READY = 18,
     /// The exact Tools DVC for this session closed or was invalidated.
-    FFR_EVENT_TOOLS_CHANNEL_CLOSED = 19
+    FFR_EVENT_TOOLS_CHANNEL_CLOSED = 19,
+    /// The server rejected the RemoteApp execute request. This is advisory:
+    /// the RDP transport remains active unless the server closes it separately.
+    /// `failure` is REMOTE_APP and `nativeErrorCode` is the RAIL result.
+    FFR_EVENT_REMOTE_APP_EXECUTION_FAILED = 20
 } FFREventType;
 
 typedef struct FFRConnectionSettings {

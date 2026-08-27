@@ -36,6 +36,62 @@ typedef struct TouchCalls {
     size_t cancelled;
 } TouchCalls;
 
+typedef struct RemoteAppCalls {
+    size_t information;
+    size_t systemParameters;
+    size_t execute;
+    char program[128];
+    char arguments[128];
+    char workingDirectory[128];
+    size_t rejectedEvents;
+    uint32_t rejectionCode;
+} RemoteAppCalls;
+
+static void RecordRemoteAppEvent(FFRSession *session, const FFREvent *event,
+                                 void *context)
+{
+    (void)session;
+    RemoteAppCalls *calls = context;
+    if (event->type == FFR_EVENT_REMOTE_APP_EXECUTION_FAILED) {
+        calls->rejectedEvents += 1U;
+        calls->rejectionCode = event->nativeErrorCode;
+        assert(event->result == FFR_RESULT_OK);
+        assert(event->failure == FFR_CONNECTION_FAILURE_REMOTE_APP);
+    }
+}
+
+static UINT RecordRemoteAppInformation(RailClientContext *context,
+                                       const RAIL_CLIENT_STATUS_ORDER *status)
+{
+    (void)status;
+    RemoteAppCalls *calls = context->handle;
+    calls->information += 1U;
+    return CHANNEL_RC_OK;
+}
+
+static UINT RecordRemoteAppSystemParameters(RailClientContext *context,
+                                            const RAIL_SYSPARAM_ORDER *parameters)
+{
+    (void)parameters;
+    RemoteAppCalls *calls = context->handle;
+    calls->systemParameters += 1U;
+    return CHANNEL_RC_OK;
+}
+
+static UINT RecordRemoteAppExecute(RailClientContext *context,
+                                   const RAIL_EXEC_ORDER *execution)
+{
+    RemoteAppCalls *calls = context->handle;
+    calls->execute += 1U;
+    snprintf(calls->program, sizeof(calls->program), "%s",
+             execution->RemoteApplicationProgram);
+    snprintf(calls->arguments, sizeof(calls->arguments), "%s",
+             execution->RemoteApplicationArguments);
+    snprintf(calls->workingDirectory, sizeof(calls->workingDirectory), "%s",
+             execution->RemoteApplicationWorkingDir);
+    return CHANNEL_RC_OK;
+}
+
 static UINT RecordTouchBegin(RdpeiClientContext *context, INT32 externalId,
                              INT32 x, INT32 y, INT32 *contactId)
 {
@@ -298,7 +354,7 @@ int main(void)
     assert(!FFRValidateCursorGeometry(UINT32_MAX, UINT32_MAX, 0U, 0U,
                                       &validatedLength));
 
-    assert(FFRBridgeABIVersion() == 19U);
+    assert(FFRBridgeABIVersion() == 21U);
     assert(strcmp(FFRFreeRDPVersion(), "3.30.0") == 0);
     assert(strlen(FFRFreeRDPBuildRevision()) > 0);
     assert(FFRBridgeLiveSessionCount() == 0U);
@@ -316,6 +372,9 @@ int main(void)
            FFR_CONNECTION_FAILURE_NETWORK);
     assert(FFRMapConnectionFailure(FREERDP_ERROR_CONNECT_LOGON_TYPE_NOT_GRANTED) ==
            FFR_CONNECTION_FAILURE_SERVER_REFUSED);
+    assert(FFRMapConnectionFailure(
+               MAKE_FREERDP_ERROR(ERRINFO, ERRINFO_REMOTEAPP_NOT_ENABLED)) ==
+           FFR_CONNECTION_FAILURE_REMOTE_APP);
     assert(FFRMapConnectionFailure(UINT32_MAX) == FFR_CONNECTION_FAILURE_PROTOCOL);
 
     for (size_t index = 0; index < 10U; index += 1) {
@@ -569,7 +628,7 @@ int main(void)
             .gatewayPassword = NULL,
             .remoteAppProgram = "||notepad",
             .remoteAppArguments = "",
-            .remoteAppWorkingDirectory = "",
+            .remoteAppWorkingDirectory = "C:\\RemoteApps",
         };
         assert(FFRSessionConfigure(session, &settings) == FFR_RESULT_OK);
         assert(strcmp(freerdp_settings_get_string(session->instance->context->settings,
@@ -648,6 +707,9 @@ int main(void)
         assert(strcmp(freerdp_settings_get_string(session->instance->context->settings,
                                                   FreeRDP_RemoteApplicationCmdLine),
                       "") == 0);
+        assert(strcmp(freerdp_settings_get_string(session->instance->context->settings,
+                                                  FreeRDP_RemoteApplicationWorkingDir),
+                      "C:\\RemoteApps") == 0);
         assert(freerdp_dynamic_channel_collection_find(
                    session->instance->context->settings,
                    DISP_CHANNEL_NAME) != NULL);
@@ -666,6 +728,44 @@ int main(void)
         assert(freerdp_static_channel_collection_find(
                    session->instance->context->settings,
                    RAIL_SVC_CHANNEL_NAME) != NULL);
+        RemoteAppCalls remoteAppCalls = { 0 };
+        session->callback = RecordRemoteAppEvent;
+        session->callbackContext = &remoteAppCalls;
+        RailClientContext rail = {
+            .handle = &remoteAppCalls,
+            .ClientExecute = RecordRemoteAppExecute,
+            .ClientSystemParam = RecordRemoteAppSystemParameters,
+            .ClientInformation = RecordRemoteAppInformation,
+        };
+        assert(FFRRemoteAppAttach(session, &rail));
+        assert(remoteAppCalls.execute == 0U);
+        assert(FFRRemoteAppActivate(session));
+        assert(remoteAppCalls.information == 1U);
+        assert(remoteAppCalls.systemParameters == 1U);
+        assert(remoteAppCalls.execute == 1U);
+        assert(strcmp(remoteAppCalls.program, "||notepad") == 0);
+        assert(strcmp(remoteAppCalls.arguments, "") == 0);
+        assert(strcmp(remoteAppCalls.workingDirectory, "C:\\RemoteApps") == 0);
+        assert(FFRRemoteAppActivate(session));
+        assert(remoteAppCalls.execute == 1U);
+        assert(rail.ServerExecuteResult != NULL);
+        const RAIL_EXEC_RESULT_ORDER denied = {
+            .execResult = RAIL_EXEC_E_NOT_IN_ALLOWLIST,
+            .rawResult = 5U,
+        };
+        assert(rail.ServerExecuteResult(&rail, &denied) == CHANNEL_RC_OK);
+        assert(atomic_load_explicit(&session->remoteAppExecutionFailed,
+                                    memory_order_acquire));
+        assert(atomic_load_explicit(&session->remoteAppExecutionResult,
+                                    memory_order_acquire) ==
+               RAIL_EXEC_E_NOT_IN_ALLOWLIST);
+        assert(atomic_load_explicit(&session->remoteAppRawResult,
+                                    memory_order_acquire) == 5U);
+        assert(remoteAppCalls.rejectedEvents == 1U);
+        assert(remoteAppCalls.rejectionCode == RAIL_EXEC_E_NOT_IN_ALLOWLIST);
+        FFRRemoteAppDetach(session, &rail);
+        assert(rail.custom == NULL);
+        assert(rail.ServerExecuteResult == NULL);
         RDPDR_DEVICE *drive = freerdp_device_collection_find_type(
             session->instance->context->settings,
             RDPDR_DTYP_FILESYSTEM);

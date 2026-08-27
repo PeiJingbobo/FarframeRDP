@@ -43,6 +43,7 @@ extern void drive_DeviceServiceEntry(void);
 extern void mac_freerdp_rdpsnd_client_subsystem_entry(void);
 extern void rdpgfx_DVCPluginEntry(void);
 extern void rdpei_DVCPluginEntry(void);
+extern void rail_VirtualChannelEntryEx(void);
 extern void rdpdr_VirtualChannelEntryEx(void);
 extern void rdpsnd_DVCPluginEntry(void);
 extern void rdpsnd_VirtualChannelEntryEx(void);
@@ -131,6 +132,7 @@ static bool FFRRegisterChannelAddins(void)
         (const void *)mac_freerdp_rdpsnd_client_subsystem_entry,
         (const void *)rdpgfx_DVCPluginEntry,
         (const void *)rdpei_DVCPluginEntry,
+        (const void *)rail_VirtualChannelEntryEx,
         (const void *)rdpdr_VirtualChannelEntryEx,
         (const void *)rdpsnd_DVCPluginEntry,
         (const void *)rdpsnd_VirtualChannelEntryEx,
@@ -1291,6 +1293,16 @@ static void FFROnChannelConnected(void *context, const ChannelConnectedEventArgs
     }
     FFRRdpContext *farframeContext = (FFRRdpContext *)context;
     FFRSession *session = farframeContext->session;
+    if (session != NULL && strcmp(event->name, RAIL_SVC_CHANNEL_NAME) == 0) {
+        if (!FFRRemoteAppAttach(session, (RailClientContext *)event->pInterface)) {
+            atomic_store_explicit(&session->remoteAppExecutionResult,
+                                  ERROR_BAD_CONFIGURATION,
+                                  memory_order_release);
+            atomic_store_explicit(&session->remoteAppExecutionFailed, true,
+                                  memory_order_release);
+        }
+        return;
+    }
     if (strcmp(event->name, RDPGFX_DVC_CHANNEL_NAME) == 0) {
         RdpgfxClientContext *graphicsPipeline =
             (RdpgfxClientContext *)event->pInterface;
@@ -1370,6 +1382,10 @@ static void FFROnChannelDisconnected(void *context, const ChannelDisconnectedEve
     }
     FFRRdpContext *farframeContext = (FFRRdpContext *)context;
     FFRSession *session = farframeContext->session;
+    if (session != NULL && strcmp(event->name, RAIL_SVC_CHANNEL_NAME) == 0) {
+        FFRRemoteAppDetach(session, (RailClientContext *)event->pInterface);
+        return;
+    }
     if (strcmp(event->name, RDPGFX_DVC_CHANNEL_NAME) == 0) {
         RdpgfxClientContext *graphicsPipeline =
             (RdpgfxClientContext *)event->pInterface;
@@ -1614,6 +1630,14 @@ static BOOL FFRPostConnect(freerdp *instance)
         gdi_free(instance);
         return FALSE;
     }
+    if (session->remoteAppConfigured) {
+        if (update->window == NULL) {
+            gdi_free(instance);
+            return FALSE;
+        }
+        update->window->MonitoredDesktop = FFRRemoteAppMonitoredDesktop;
+        update->window->NonMonitoredDesktop = FFRRemoteAppNonMonitoredDesktop;
+    }
     const FFRGraphicsEvent event = {
         .type = FFR_GRAPHICS_EVENT_DESKTOP_SIZE,
         .desktopWidth = (uint32_t)instance->context->gdi->width,
@@ -1730,7 +1754,7 @@ void FFRRefreshRDPEIReady(FFRSession *session)
 
 uint32_t FFRBridgeABIVersion(void)
 {
-    return 19U;
+    return 21U;
 }
 
 const char *FFRFreeRDPVersion(void)
@@ -1800,6 +1824,8 @@ const char *FFRConnectionFailureDescription(FFRConnectionFailure failure)
         return "RD Gateway authentication failed";
     case FFR_CONNECTION_FAILURE_GATEWAY_ACCESS_DENIED:
         return "RD Gateway access denied";
+    case FFR_CONNECTION_FAILURE_REMOTE_APP:
+        return "RemoteApp launch failed";
     default:
         return "unknown connection failure";
     }
@@ -1827,6 +1853,9 @@ FFRResult FFRSessionCreate(FFREventCallback callback,
     atomic_init(&session->rdpeiSuspended, false);
     atomic_init(&session->rdpeiQuarantined, false);
     atomic_init(&session->rdpeiGeneration, 0U);
+    atomic_init(&session->remoteAppExecutionFailed, false);
+    atomic_init(&session->remoteAppExecutionResult, 0U);
+    atomic_init(&session->remoteAppRawResult, 0U);
     session->callback = callback;
     session->callbackContext = userContext;
     session->state = FFR_SESSION_STATE_CREATED;

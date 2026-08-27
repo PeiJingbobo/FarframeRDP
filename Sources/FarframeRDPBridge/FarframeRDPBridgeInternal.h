@@ -7,7 +7,9 @@
 #include <freerdp/client/disp.h>
 #include <freerdp/client/rdpgfx.h>
 #include <freerdp/client/rdpei.h>
+#include <freerdp/client/rail.h>
 #include <freerdp/freerdp.h>
+#include <freerdp/window.h>
 #include <winpr/synch.h>
 
 #include <pthread.h>
@@ -184,6 +186,13 @@ struct FFRSession {
     bool displayControlActivated;
     RdpgfxClientContext *graphicsPipeline;
     bool graphicsPipelineActive;
+    RailClientContext *rail;
+    bool remoteAppConfigured;
+    bool remoteAppActivationCompleted;
+    bool remoteAppLaunchRequested;
+    atomic_bool remoteAppExecutionFailed;
+    atomic_uint_fast32_t remoteAppExecutionResult;
+    atomic_uint_fast32_t remoteAppRawResult;
     pthread_mutex_t rdpeiMutex;
     RdpeiClientContext *rdpei;
     bool rdpeiEnabled;
@@ -232,6 +241,14 @@ bool FFRValidateCursorGeometry(uint32_t width, uint32_t height,
                               uint32_t hotspotX, uint32_t hotspotY,
                               size_t *bufferLength);
 bool FFRSendPendingResize(FFRSession *session);
+bool FFRRemoteAppAttach(FFRSession *session, RailClientContext *rail);
+void FFRRemoteAppDetach(FFRSession *session, RailClientContext *rail);
+bool FFRRemoteAppActivate(FFRSession *session);
+BOOL FFRRemoteAppMonitoredDesktop(rdpContext *context,
+                                  const WINDOW_ORDER_INFO *orderInfo,
+                                  const MONITORED_DESKTOP_ORDER *monitoredDesktop);
+BOOL FFRRemoteAppNonMonitoredDesktop(rdpContext *context,
+                                     const WINDOW_ORDER_INFO *orderInfo);
 bool FFRSendClipboardFormatList(FFRSession *session);
 bool FFRSendClipboardDataRequest(FFRSession *session,
                                  uint64_t generation,

@@ -5,6 +5,23 @@ import XCTest
 
 @MainActor
 final class FarframeRDPTests: XCTestCase {
+    func testRemoteAppEditorIncludesPreflightConfigurationGuide() throws {
+        let sourceURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Sources/FarframeRDP/ProfileViews.swift")
+        let source = try String(contentsOf: sourceURL, encoding: .utf8)
+
+        XCTAssertTrue(source.contains("配置前必读：RemoteApp 完整指南"))
+        XCTAssertTrue(source.contains("不会进入或显示完整 Windows 桌面"))
+        XCTAssertTrue(source.contains("首选发布别名：填写管理员提供的 ||别名"))
+        XCTAssertTrue(source.contains("错误 0x03：服务器允许列表或发布策略拒绝"))
+        XCTAssertTrue(source.contains("Windows 10/11 Pro 或 Enterprise"))
+        XCTAssertTrue(source.contains("profileEditor.remoteAppGuide"))
+        XCTAssertTrue(source.contains("new-rdremoteapp"))
+    }
+
     func testRemoteClipboardSessionPromptPolicySuppressesOnlyAfterAcceptedChoice() {
         var policy = RemoteClipboardFileConfirmationPolicy()
 

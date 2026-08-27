@@ -63,6 +63,7 @@ struct ProfileEditorView: View {
     @State private var savePassword = true
     @State private var validationMessage: String?
     @State private var selectedSection = EditorSection.general
+    @State private var showsRemoteAppGuide = true
     @State private var microphoneInputDevices: [MicrophoneInputDevice] = []
     @FocusState private var focusedField: Field?
 
@@ -440,6 +441,18 @@ struct ProfileEditorView: View {
 
             Toggle("启动单个远程应用", isOn: $draft.remoteAppOptions.enabled)
 
+            if draft.remoteAppOptions.enabled {
+                Label(
+                    "启用后将请求服务器直接启动一个远程应用，不会进入或显示完整 Windows 桌面。需要完整桌面时请关闭此开关。",
+                    systemImage: "exclamationmark.triangle.fill"
+                )
+                .font(.callout.weight(.medium))
+                .foregroundStyle(.orange)
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+            }
+
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 11) {
                 GridRow {
                     Text("程序")
@@ -464,12 +477,82 @@ struct ProfileEditorView: View {
                 }
             }
 
-            Text("RemoteApp 需要服务器发布应用并支持 RAIL；不支持的服务器会在连接或启动阶段返回错误。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            DisclosureGroup(isExpanded: $showsRemoteAppGuide) {
+                VStack(alignment: .leading, spacing: 16) {
+                    remoteAppGuideSection(
+                        title: "1. 使用前提",
+                        bullets: [
+                            "推荐使用已部署 Remote Desktop Services 的 Windows Server、Azure Virtual Desktop，或管理员明确提供的 RemoteApp 环境。",
+                            "目标应用必须已由管理员发布，并且当前登录账户已获分配权限。能连接完整远程桌面只证明网络和登录可用，不证明该程序允许通过 RemoteApp 启动。",
+                            "Windows 10/11 Pro 或 Enterprise 可以提供普通远程桌面，但不是标准的 RDS RemoteApp 发布服务器；注册表方式属于实验性配置，兼容性由服务器环境决定。",
+                        ]
+                    )
+
+                    remoteAppGuideSection(
+                        title: "2. 程序字段怎么填",
+                        bullets: [
+                            "首选发布别名：填写管理员提供的 ||别名，例如 ||notepad。这里的别名不是显示名称，也不一定等于 exe 文件名。",
+                            "完整 Windows 路径（例如 C:\\Windows\\System32\\notepad.exe）只有在服务器策略允许启动未发布程序时才有效；默认允许列表通常会拒绝它。",
+                            "不要在“程序”中附加命令行参数或引号。参数请单独填写到“参数”；工作目录必须是远端 Windows 上存在的绝对目录。",
+                        ]
+                    )
+
+                    remoteAppGuideSection(
+                        title: "3. 常见失败",
+                        bullets: [
+                            "错误 0x03：服务器允许列表或发布策略拒绝。请发布应用、使用准确的 ||别名并检查用户分配；不要为了正式环境直接关闭整个允许列表。",
+                            "错误 0x05：服务器找不到程序。检查远端路径、应用安装位置和发布配置。",
+                            "错误 0x07：远程会话处于锁定状态，需由服务器管理员检查会话策略。",
+                            "应用启动被拒后 Farframe 会先显示错误并保持连接；如果服务器主动注销没有应用运行的 RemoteApp 会话，远程窗口仍会随服务器连接关闭。",
+                        ]
+                    )
+
+                    remoteAppGuideSection(
+                        title: "4. 连接前检查",
+                        bullets: [
+                            "确认服务器管理员明确告知：此主机支持 RemoteApp、应用已发布、当前账户有权使用，以及应填写的发布别名。",
+                            "首次排查时先关闭 RemoteApp，验证同一 Profile 能稳定进入完整桌面；然后再启用 RemoteApp 测试发布别名。",
+                            "如果管理员只提供了 exe 路径而没有发布别名，应先确认服务器是否允许未发布程序，否则连接后通常只会得到策略拒绝。",
+                        ]
+                    )
+
+                    if let documentationURL = URL(
+                        string: "https://learn.microsoft.com/powershell/module/remotedesktop/new-rdremoteapp"
+                    ) {
+                        Link(
+                            "查看 Microsoft RemoteApp 发布文档",
+                            destination: documentationURL
+                        )
+                        .font(.callout)
+                    }
+                }
+                .padding(.top, 12)
+            } label: {
+                Label("配置前必读：RemoteApp 完整指南", systemImage: "book.closed.fill")
+                    .font(.callout.weight(.semibold))
+            }
+            .accessibilityIdentifier("profileEditor.remoteAppGuide")
         }
         .padding(20)
         .farframeGlassPanel()
+    }
+
+    private func remoteAppGuideSection(title: String, bullets: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.callout.weight(.semibold))
+            ForEach(Array(bullets.enumerated()), id: \.offset) { _, bullet in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("•")
+                        .foregroundStyle(.secondary)
+                    Text(bullet)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var devicesAndAudioPanel: some View {

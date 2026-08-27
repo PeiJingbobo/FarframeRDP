@@ -27,7 +27,7 @@ static void RecordEvent(FFRSession *session, const FFREvent *event, void *userCo
 
 - (void)testBridgeAndFreeRDPVersions
 {
-    XCTAssertEqual(FFRBridgeABIVersion(), 19U);
+    XCTAssertEqual(FFRBridgeABIVersion(), 21U);
     XCTAssertEqual(strcmp(FFRFreeRDPVersion(), "3.30.0"), 0);
     XCTAssertTrue(strlen(FFRFreeRDPBuildRevision()) > 0);
 }
@@ -217,6 +217,11 @@ static void RecordEvent(FFRSession *session, const FFREvent *event, void *userCo
                        FFRConnectionFailureDescription(
                            FFR_CONNECTION_FAILURE_GATEWAY_ACCESS_DENIED),
                        "RD Gateway access denied"),
+                   0);
+    XCTAssertEqual(strcmp(
+                       FFRConnectionFailureDescription(
+                           FFR_CONNECTION_FAILURE_REMOTE_APP),
+                       "RemoteApp launch failed"),
                    0);
 
     FFRConnectionSettings invalid = valid;

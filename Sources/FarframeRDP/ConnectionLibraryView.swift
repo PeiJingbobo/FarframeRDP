@@ -828,6 +828,16 @@ struct ConnectionLibraryView: View {
         sessionCoordinator.onDynamicResolutionReady = {
             remoteWindowManager.displayControlDidBecomeReady()
         }
+        sessionCoordinator.onRemoteAppLaunchFailure = { failure in
+            let code = failure.nativeCode == 0
+                ? ""
+                : "（错误代码 0x\(String(failure.nativeCode, radix: 16, uppercase: true))）"
+            remoteWindowManager.showToast(
+                title: String(localized: "RemoteApp 启动失败"),
+                message: failure.message + code,
+                symbolName: "exclamationmark.triangle.fill"
+            )
+        }
         sessionCoordinator.onFrameUpdate = { size, rect, pixels, bytesPerRow, sequenceNumber in
             remoteWindowManager.display(
                 desktopSize: size,
@@ -856,6 +866,7 @@ struct ConnectionLibraryView: View {
         sessionCoordinator.onToolsConnectionStateChange = nil
         remoteWindowManager.toolsConnectionState = .unavailable
         sessionCoordinator.onDynamicResolutionReady = nil
+        sessionCoordinator.onRemoteAppLaunchFailure = nil
         sessionCoordinator.onFrameUpdate = nil
         sessionCoordinator.onCursorUpdate = nil
         sessionCoordinator.onClipboardContentReceived = nil

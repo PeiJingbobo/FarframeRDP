@@ -9,6 +9,7 @@
 #include <freerdp/channels/rdpei.h>
 #include <freerdp/error.h>
 #include <freerdp/input.h>
+#include <freerdp/client/rail.h>
 #include <freerdp/rail.h>
 #include <freerdp/scancode.h>
 #include <freerdp/settings.h>
@@ -190,10 +191,25 @@ FFRConnectionFailure FFRMapConnectionFailure(uint32_t error)
     case FREERDP_ERROR_CONNECT_ACCESS_DENIED:
     case FREERDP_ERROR_CONNECT_LOGON_TYPE_NOT_GRANTED:
         return FFR_CONNECTION_FAILURE_SERVER_REFUSED;
+    case MAKE_FREERDP_ERROR(ERRINFO, ERRINFO_REMOTEAPP_NOT_ENABLED):
+        return FFR_CONNECTION_FAILURE_REMOTE_APP;
     case FREERDP_ERROR_CONNECT_CANCELLED:
         return FFR_CONNECTION_FAILURE_CANCELLED;
     default:
         return FFR_CONNECTION_FAILURE_PROTOCOL;
+    }
+}
+
+static bool FFRConnectionEndedNormally(uint32_t error)
+{
+    switch (error) {
+    case FREERDP_ERROR_SUCCESS:
+    case FREERDP_ERROR_RPC_INITIATED_LOGOFF:
+    case FREERDP_ERROR_RPC_INITIATED_DISCONNECT_BY_USER:
+    case FREERDP_ERROR_LOGOFF_BY_USER:
+        return true;
+    default:
+        return false;
     }
 }
 
@@ -206,6 +222,175 @@ FFRConnectionFailure FFRMapConnectionFailureForState(uint32_t error,
         return FFR_CONNECTION_FAILURE_AUTHENTICATION;
     }
     return FFRMapConnectionFailure(error);
+}
+
+static uint32_t FFRRemoteAppNativeError(const FFRSession *session)
+{
+    const uint32_t executionResult = (uint32_t)atomic_load_explicit(
+        &session->remoteAppExecutionResult, memory_order_acquire);
+    if (executionResult != 0U) {
+        return executionResult;
+    }
+    const uint32_t rawResult = (uint32_t)atomic_load_explicit(
+        &session->remoteAppRawResult, memory_order_acquire);
+    return rawResult;
+}
+
+static void FFRRecordRemoteAppFailure(FFRSession *session,
+                                      uint32_t executionResult,
+                                      uint32_t rawResult)
+{
+    if (session == NULL) {
+        return;
+    }
+    atomic_store_explicit(&session->remoteAppExecutionResult, executionResult,
+                          memory_order_release);
+    atomic_store_explicit(&session->remoteAppRawResult, rawResult,
+                          memory_order_release);
+    atomic_store_explicit(&session->remoteAppExecutionFailed, true,
+                          memory_order_release);
+}
+
+static UINT FFRRemoteAppServerExecuteResult(
+    RailClientContext *rail,
+    const RAIL_EXEC_RESULT_ORDER *executionResult)
+{
+    if (rail == NULL || rail->custom == NULL || executionResult == NULL) {
+        return ERROR_INVALID_PARAMETER;
+    }
+    FFRSession *session = (FFRSession *)rail->custom;
+    if (executionResult->execResult != RAIL_EXEC_S_OK) {
+        FFRRecordRemoteAppFailure(session, executionResult->execResult,
+                                  executionResult->rawResult);
+        FFREmitEvent(session, FFR_EVENT_REMOTE_APP_EXECUTION_FAILED,
+                     FFR_RESULT_OK,
+                     FFR_CONNECTION_FAILURE_REMOTE_APP,
+                     executionResult->execResult, NULL);
+    }
+    return CHANNEL_RC_OK;
+}
+
+static UINT FFRSendRemoteAppLaunch(FFRSession *session)
+{
+    if (session == NULL || session->rail == NULL || session->instance == NULL ||
+        session->instance->context == NULL ||
+        session->instance->context->settings == NULL) {
+        return ERROR_INVALID_PARAMETER;
+    }
+    RailClientContext *rail = session->rail;
+    rdpSettings *settings = session->instance->context->settings;
+
+    RAIL_CLIENT_STATUS_ORDER status = {
+        .flags = freerdp_settings_get_uint32(settings,
+                                             FreeRDP_RemoteAppFeatureFlags),
+    };
+    if (freerdp_settings_get_bool(settings, FreeRDP_AutoReconnectionEnabled)) {
+        status.flags |= TS_RAIL_CLIENTSTATUS_AUTORECONNECT;
+    } else {
+        status.flags &= ~TS_RAIL_CLIENTSTATUS_AUTORECONNECT;
+    }
+    UINT result = rail->ClientInformation(rail, &status);
+    if (result != CHANNEL_RC_OK) {
+        return result;
+    }
+
+    const RAIL_SYSPARAM_ORDER parameters = {
+        .params = SPI_MASK_SET_HIGH_CONTRAST | SPI_MASK_SET_MOUSE_BUTTON_SWAP |
+                  SPI_MASK_SET_KEYBOARD_PREF | SPI_MASK_SET_DRAG_FULL_WINDOWS |
+                  SPI_MASK_SET_KEYBOARD_CUES | SPI_MASK_SET_WORK_AREA,
+        .highContrast.flags = 0x7EU,
+        .workArea.right = (UINT16)freerdp_settings_get_uint32(
+            settings, FreeRDP_DesktopWidth),
+        .workArea.bottom = (UINT16)freerdp_settings_get_uint32(
+            settings, FreeRDP_DesktopHeight),
+    };
+    result = rail->ClientSystemParam(rail, &parameters);
+    if (result != CHANNEL_RC_OK) {
+        return result;
+    }
+
+    const RAIL_EXEC_ORDER execution = {
+        .RemoteApplicationProgram = freerdp_settings_get_string(
+            settings, FreeRDP_RemoteApplicationProgram),
+        .RemoteApplicationWorkingDir = freerdp_settings_get_string(
+            settings, FreeRDP_RemoteApplicationWorkingDir),
+        .RemoteApplicationArguments = freerdp_settings_get_string(
+            settings, FreeRDP_RemoteApplicationCmdLine),
+    };
+    return rail->ClientExecute(rail, &execution);
+}
+
+static bool FFRStartRemoteAppIfReady(FFRSession *session)
+{
+    if (session == NULL || !session->remoteAppConfigured ||
+        !session->remoteAppActivationCompleted || session->rail == NULL ||
+        session->remoteAppLaunchRequested) {
+        return session != NULL;
+    }
+
+    session->remoteAppLaunchRequested = true;
+    const UINT result = FFRSendRemoteAppLaunch(session);
+    if (result != CHANNEL_RC_OK) {
+        session->remoteAppLaunchRequested = false;
+        FFRRecordRemoteAppFailure(session, result, 0U);
+        return false;
+    }
+    return true;
+}
+
+bool FFRRemoteAppAttach(FFRSession *session, RailClientContext *rail)
+{
+    if (session == NULL || rail == NULL || !session->remoteAppConfigured ||
+        rail->ClientInformation == NULL || rail->ClientSystemParam == NULL ||
+        rail->ClientExecute == NULL) {
+        return false;
+    }
+    session->rail = rail;
+    rail->custom = session;
+    rail->ServerExecuteResult = FFRRemoteAppServerExecuteResult;
+    return FFRStartRemoteAppIfReady(session);
+}
+
+void FFRRemoteAppDetach(FFRSession *session, RailClientContext *rail)
+{
+    if (session == NULL || session->rail == NULL ||
+        (rail != NULL && session->rail != rail)) {
+        return;
+    }
+    session->rail->custom = NULL;
+    session->rail->ServerExecuteResult = NULL;
+    session->rail = NULL;
+}
+
+bool FFRRemoteAppActivate(FFRSession *session)
+{
+    if (session == NULL || !session->remoteAppConfigured) {
+        return false;
+    }
+    session->remoteAppActivationCompleted = true;
+    return FFRStartRemoteAppIfReady(session);
+}
+
+BOOL FFRRemoteAppMonitoredDesktop(
+    rdpContext *context,
+    const WINDOW_ORDER_INFO *orderInfo,
+    const MONITORED_DESKTOP_ORDER *monitoredDesktop)
+{
+    (void)monitoredDesktop;
+    if (context == NULL || orderInfo == NULL) {
+        return FALSE;
+    }
+    if ((orderInfo->fieldFlags & WINDOW_ORDER_FIELD_DESKTOP_ARC_COMPLETED) == 0U) {
+        return TRUE;
+    }
+    FFRRdpContext *farframeContext = (FFRRdpContext *)context;
+    return FFRRemoteAppActivate(farframeContext->session) ? TRUE : FALSE;
+}
+
+BOOL FFRRemoteAppNonMonitoredDesktop(rdpContext *context,
+                                     const WINDOW_ORDER_INFO *orderInfo)
+{
+    return context != NULL && orderInfo != NULL;
 }
 
 static bool FFRSetIdentity(rdpSettings *settings,
@@ -1634,6 +1819,16 @@ FFRResult FFRSessionConfigure(FFRSession *session,
     session->displayControlActivated = false;
     session->graphicsPipeline = NULL;
     session->graphicsPipelineActive = false;
+    session->rail = NULL;
+    session->remoteAppConfigured = hasRemoteApp;
+    session->remoteAppActivationCompleted = false;
+    session->remoteAppLaunchRequested = false;
+    atomic_store_explicit(&session->remoteAppExecutionFailed, false,
+                          memory_order_release);
+    atomic_store_explicit(&session->remoteAppExecutionResult, 0U,
+                          memory_order_release);
+    atomic_store_explicit(&session->remoteAppRawResult, 0U,
+                          memory_order_release);
     session->rdpei = NULL;
     session->rdpeiEnabled = settings->rdpeiTouch;
     atomic_store_explicit(&session->rdpeiReady, false, memory_order_release);
@@ -1761,12 +1956,36 @@ FFRResult FFRSessionConnect(FFRSession *session)
         }
         if (waitResult != WAIT_TIMEOUT &&
             !freerdp_check_event_handles(session->instance->context)) {
-            nativeError = freerdp_get_last_error(session->instance->context);
             result = FFR_RESULT_CONNECTION_FAILED;
-            failure = FFRMapConnectionFailure(nativeError);
+            if (atomic_load_explicit(&session->remoteAppExecutionFailed,
+                                     memory_order_acquire)) {
+                nativeError = FFRRemoteAppNativeError(session);
+                failure = FFR_CONNECTION_FAILURE_REMOTE_APP;
+            } else {
+                nativeError = freerdp_get_last_error(session->instance->context);
+                failure = FFRMapConnectionFailure(nativeError);
+            }
             break;
         }
         FFRRefreshRDPEIReady(session);
+    }
+
+    if (result == FFR_RESULT_OK &&
+        atomic_load_explicit(&session->remoteAppExecutionFailed,
+                             memory_order_acquire)) {
+        nativeError = FFRRemoteAppNativeError(session);
+        result = FFR_RESULT_CONNECTION_FAILED;
+        failure = FFR_CONNECTION_FAILURE_REMOTE_APP;
+    }
+
+    if (result == FFR_RESULT_OK &&
+        !atomic_load_explicit(&session->cancellationRequested,
+                              memory_order_acquire)) {
+        nativeError = freerdp_get_last_error(session->instance->context);
+        if (!FFRConnectionEndedNormally(nativeError)) {
+            result = FFR_RESULT_CONNECTION_FAILED;
+            failure = FFRMapConnectionFailure(nativeError);
+        }
     }
 
     atomic_store_explicit(&session->inputEnabled, false, memory_order_release);
