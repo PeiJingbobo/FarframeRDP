@@ -44,10 +44,16 @@ Disconnect normally, unmount the DMG, and remove only the temporary installed co
 ## Current status
 
 - Implementation commit: `ff6dda6`.
+- Release commit and tag: `1465651` / `v0.1.13`.
 - Full Xcode suite: passed, 178 tests and 0 failures.
 - Native ASan/UBSan bridge harness: passed.
+- GitHub Actions: passed, run <https://github.com/PeiJingbobo/FarframeRDP/actions/runs/33031264663>.
+  - Windows Tools x64 and ARM64 jobs passed.
+  - Universal DMG packaging, release-candidate upload, and GitHub Release publishing passed.
+- GitHub Release: <https://github.com/PeiJingbobo/FarframeRDP/releases/tag/v0.1.13>, published as neither draft nor prerelease.
+  - Uploaded assets: Universal DMG and checksum, Windows x64 MSI and checksum, and Windows ARM64 MSI and checksum.
 - Local DMG packaging and downloaded-artifact verification: not run, per operator request.
-- Published CI assets, installed-app GUI checks, native full-screen behavior, and real Windows TLS/NLA acceptance: pending at the time this handbook was created.
+- Installed-app GUI checks, native full-screen behavior, and real Windows TLS/NLA acceptance: not run.
 
 ## Known limitations
 
