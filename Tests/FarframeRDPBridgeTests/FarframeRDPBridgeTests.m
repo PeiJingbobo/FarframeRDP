@@ -78,6 +78,10 @@ static void RecordEvent(FFRSession *session, const FFREvent *event, void *userCo
         .password = "",
         .certificateStorePath = "/tmp/farframe-rdp-bridge-tests",
         .dynamicResolution = true,
+        .desktopWidth = 2048,
+        .desktopHeight = 1280,
+        .desktopScaleFactor = 200,
+        .deviceScaleFactor = 100,
         .clipboardText = true,
         .audioPlayback = true,
         .microphoneRedirection = false,
@@ -112,6 +116,18 @@ static void RecordEvent(FFRSession *session, const FFREvent *event, void *userCo
     XCTAssertEqual(FFRSessionConfigure(session, &invalid), FFR_RESULT_INVALID_ARGUMENT);
     invalid = valid;
     invalid.certificateStorePath = NULL;
+    XCTAssertEqual(FFRSessionConfigure(session, &invalid), FFR_RESULT_INVALID_ARGUMENT);
+    invalid = valid;
+    invalid.desktopWidth = 0;
+    XCTAssertEqual(FFRSessionConfigure(session, &invalid), FFR_RESULT_INVALID_ARGUMENT);
+    invalid = valid;
+    invalid.desktopWidth = 199;
+    XCTAssertEqual(FFRSessionConfigure(session, &invalid), FFR_RESULT_INVALID_ARGUMENT);
+    invalid = valid;
+    invalid.desktopHeight = 8193;
+    XCTAssertEqual(FFRSessionConfigure(session, &invalid), FFR_RESULT_INVALID_ARGUMENT);
+    invalid = valid;
+    invalid.desktopScaleFactor = 501;
     XCTAssertEqual(FFRSessionConfigure(session, &invalid), FFR_RESULT_INVALID_ARGUMENT);
 
     XCTAssertEqual(FFRSessionDestroy(&session), FFR_RESULT_OK);

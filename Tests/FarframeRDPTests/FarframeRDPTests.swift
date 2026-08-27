@@ -530,7 +530,6 @@ final class FarframeRDPTests: XCTestCase {
 
     func testRemoteWindowCanOpenAndClose() async throws {
         let manager = RemoteSessionWindowManager()
-        manager.displayActivationRetryDelay = .milliseconds(10)
         var closeNotifications = 0
         var viewportRequests: [RemoteDesktopSize] = []
         manager.onWindowClosed = {
@@ -671,11 +670,9 @@ final class FarframeRDPTests: XCTestCase {
         )
         XCTAssertEqual(manager.shortcutCaptureStatus, .basic)
         XCTAssertFalse(viewportRequests.isEmpty)
-        let immediateRequestCount = viewportRequests.count
-        for _ in 0..<30 where viewportRequests.count == immediateRequestCount {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        XCTAssertGreaterThan(viewportRequests.count, immediateRequestCount)
+        let requestCountAfterPresentationChanges = viewportRequests.count
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(viewportRequests.count, requestCountAfterPresentationChanges)
 
         let requestCountBeforeLiveResize = viewportRequests.count
         manager.beginRemoteWindowLiveResize()
@@ -2144,6 +2141,50 @@ extension FarframeRDPTests {
                     .compactMap { $0 }
             }
         )
+        manager.closeRemoteWindow()
+    }
+
+    func testRemoteWindowDeterminesInitialResolutionBeforeItIsShown() async throws {
+        let manager = RemoteSessionWindowManager()
+        var sizes: [RemoteDesktopSize] = []
+        manager.onViewportResize = { sizes.append($0) }
+
+        let initialSize = try XCTUnwrap(manager.prepareRemoteWindowForConnection())
+
+        XCTAssertFalse(manager.hasOpenRemoteWindow)
+        XCTAssertEqual(initialSize, DynamicResolutionPolicy.targetSize(
+            canvasSize: try XCTUnwrap(manager.remoteCanvasSize),
+            backingScale: NSScreen.main?.backingScaleFactor ?? 1
+        ))
+        XCTAssertEqual(
+            manager.preparedDesktopScaleFactor,
+            DynamicResolutionPolicy.desktopScaleFactor(
+                backingScale: NSScreen.main?.backingScaleFactor ?? 1
+            )
+        )
+        sizes.removeAll()
+        manager.displayControlDidBecomeReady()
+        manager.openRemoteWindow()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertTrue(sizes.isEmpty)
+        manager.closeRemoteWindow()
+    }
+
+    func testFullScreenTransitionPublishesOnlyFinalResolution() {
+        let manager = RemoteSessionWindowManager()
+        var sizes: [RemoteDesktopSize] = []
+        manager.onViewportResize = { sizes.append($0) }
+        manager.openRemoteWindow()
+        sizes.removeAll()
+
+        manager.beginRemoteWindowFullScreenTransition(isFullScreen: true)
+        manager.resizeRemoteWindow(to: CGSize(width: 1600, height: 900))
+        manager.resizeRemoteWindow(to: CGSize(width: 1800, height: 1000))
+        manager.resizeRemoteWindow(to: CGSize(width: 1920, height: 1080))
+        XCTAssertTrue(sizes.isEmpty)
+
+        manager.finishRemoteWindowFullScreenTransition(isFullScreen: true)
+        XCTAssertEqual(sizes.count, 1)
         manager.closeRemoteWindow()
     }
 

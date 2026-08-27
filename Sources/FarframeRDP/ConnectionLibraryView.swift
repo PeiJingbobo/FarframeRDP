@@ -931,6 +931,7 @@ struct ConnectionLibraryView: View {
             remoteWindowManager.monitorSelection = result.draft.desktopOptions.monitorSelection
             remoteWindowManager.resolution = result.draft.desktopOptions.resolution
             remoteWindowManager.presentationRate = result.draft.desktopOptions.presentationRate
+            let initialDesktopSize = remoteWindowManager.prepareRemoteWindowForConnection()
             pendingConnection = PendingConnection(
                 profileID: profileID,
                 passwordToSave: savePassword ? password : nil
@@ -958,6 +959,8 @@ struct ConnectionLibraryView: View {
             sessionCoordinator.connect(
                 endpoint: result.endpoint,
                 password: password,
+                initialDesktopSize: initialDesktopSize,
+                initialDesktopScaleFactor: remoteWindowManager.preparedDesktopScaleFactor,
                 channelOptions: channelOptions,
                 reconnectPolicy: result.draft.reconnectOptions.policy
             )

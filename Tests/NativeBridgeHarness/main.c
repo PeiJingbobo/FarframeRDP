@@ -551,6 +551,10 @@ int main(void)
             .password = "",
             .certificateStorePath = "/tmp/farframe-rdp-native-tests",
             .dynamicResolution = true,
+            .desktopWidth = 2048,
+            .desktopHeight = 1280,
+            .desktopScaleFactor = 200,
+            .deviceScaleFactor = 100,
             .clipboardText = true,
             .clipboardFiles = true,
             .audioPlayback = true,
@@ -575,6 +579,14 @@ int main(void)
                                                   FreeRDP_Domain),
                       "EXAMPLE") == 0);
         rdpSettings *configuredSettings = session->instance->context->settings;
+        assert(freerdp_settings_get_uint32(configuredSettings,
+                                           FreeRDP_DesktopWidth) == 2048U);
+        assert(freerdp_settings_get_uint32(configuredSettings,
+                                           FreeRDP_DesktopHeight) == 1280U);
+        assert(freerdp_settings_get_uint32(configuredSettings,
+                                           FreeRDP_DesktopScaleFactor) == 200U);
+        assert(freerdp_settings_get_uint32(configuredSettings,
+                                           FreeRDP_DeviceScaleFactor) == 100U);
         assert(freerdp_settings_get_uint32(configuredSettings, FreeRDP_DeviceCount) == 1U);
         const RDPDR_DEVICE *userDrive = freerdp_settings_get_pointer_array(
             configuredSettings, FreeRDP_DeviceArray, 0U);

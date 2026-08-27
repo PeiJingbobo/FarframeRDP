@@ -1399,6 +1399,17 @@ FFRResult FFRSessionConfigure(FFRSession *session,
     const bool hasGateway = settings->gatewayHostname != NULL;
     const bool hasRemoteApp = settings->remoteAppProgram != NULL;
     const bool hasMicrophone = settings->microphoneRedirection;
+    const bool hasInitialDesktopSize = settings->desktopWidth != 0U ||
+        settings->desktopHeight != 0U;
+    if (hasInitialDesktopSize &&
+        !FFRValidateResizeDimensions(settings->desktopWidth,
+                                     settings->desktopHeight)) {
+        return FFR_RESULT_INVALID_ARGUMENT;
+    }
+    if (settings->desktopScaleFactor > 500U ||
+        settings->deviceScaleFactor > 500U) {
+        return FFR_RESULT_INVALID_ARGUMENT;
+    }
     const bool enableGraphicsPipeline = !hasRemoteApp;
     const bool hasClipboard = settings->clipboardText ||
         settings->clipboardFormattedText || settings->clipboardImages ||
@@ -1499,6 +1510,17 @@ FFRResult FFRSessionConfigure(FFRSession *session,
                                   settings->dynamicResolution) &&
         freerdp_settings_set_bool(target, FreeRDP_DynamicResolutionUpdate,
                                   settings->dynamicResolution) &&
+        (!hasInitialDesktopSize ||
+         (freerdp_settings_set_uint32(target, FreeRDP_DesktopWidth,
+                                      settings->desktopWidth) &&
+          freerdp_settings_set_uint32(target, FreeRDP_DesktopHeight,
+                                      settings->desktopHeight))) &&
+        (settings->desktopScaleFactor == 0U ||
+         freerdp_settings_set_uint32(target, FreeRDP_DesktopScaleFactor,
+                                     settings->desktopScaleFactor)) &&
+        (settings->deviceScaleFactor == 0U ||
+         freerdp_settings_set_uint32(target, FreeRDP_DeviceScaleFactor,
+                                     settings->deviceScaleFactor)) &&
         freerdp_settings_set_bool(target, FreeRDP_GatewayEnabled, hasGateway) &&
         freerdp_settings_set_bool(target, FreeRDP_GatewayBypassLocal, FALSE) &&
         freerdp_settings_set_uint32(target, FreeRDP_GatewayUsageMethod,

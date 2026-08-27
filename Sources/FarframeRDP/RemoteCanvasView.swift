@@ -594,6 +594,10 @@ final class RemoteCanvasView: NSView, NSGestureRecognizerDelegate {
         requestDynamicResolutionUpdate(force: true)
     }
 
+    func primeInitialDynamicResolution(_ size: RemoteDesktopSize) {
+        lastRequestedDynamicResolution = size
+    }
+
     func applyCursorUpdate(_ update: RemoteCursorUpdate) {
         switch update {
         case let .shape(shape):

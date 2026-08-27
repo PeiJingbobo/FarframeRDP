@@ -914,13 +914,13 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
     private var remoteToolbar: RemoteSessionToolbarView?
     private var pendingDesktopSize: RemoteDesktopSize?
     private var requestedInitialViewportAfterWindowReady = false
-    private var retriedInitialViewportAfterFirstFrame = false
     private var shouldRequestViewportWhenWindowOpens = false
     private var isLiveResizingWindow = false
+    private var isFullScreenTransitioning = false
     private var closesAfterFullScreenExit = false
-    private var displayActivationRetryTask: Task<Void, Never>?
+    private var lastRequestedDesktopSize: RemoteDesktopSize?
+    private(set) var preparedDesktopScaleFactor = 100
     private var toastDismissTask: Task<Void, Never>?
-    var displayActivationRetryDelay: Duration = .milliseconds(500)
     var toastDisplayDuration: Duration = .seconds(4)
     @Published private(set) var shortcutCaptureStatus: ShortcutCaptureStatus = .inactive
     var onWindowClosed: (@MainActor () -> Void)?
@@ -1331,10 +1331,28 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
         }
     }
 
-    func openRemoteWindow() {
+    func prepareRemoteWindowForConnection() -> RemoteDesktopSize? {
+        openRemoteWindow(show: false)
+        remoteWindowController?.window?.contentView?.layoutSubtreeIfNeeded()
+        let target = selectedDesktopSize()
+        preparedDesktopScaleFactor = selectedDesktopScaleFactor()
+        lastRequestedDesktopSize = target
+        if let target {
+            remoteCanvas?.primeInitialDynamicResolution(target)
+            FarframeLog.logger(for: .session).info(
+                "Prepared initial remote desktop size \(target.width, privacy: .public)x\(target.height, privacy: .public)"
+            )
+        }
+        return target
+    }
+
+    func openRemoteWindow(show: Bool = true) {
         if let window = remoteWindowController?.window {
-            window.makeKeyAndOrderFront(nil)
-            window.makeFirstResponder(remoteCanvas)
+            if show {
+                window.makeKeyAndOrderFront(nil)
+                window.makeFirstResponder(remoteCanvas)
+                FarframeLog.logger(for: .session).info("Remote session window opened")
+            }
             return
         }
 
@@ -1350,7 +1368,8 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
         canvas.onViewportResize = { [weak self] size in
             guard let self,
                   resolution == .fitWindow,
-                  !isLiveResizingWindow else { return }
+                  !isLiveResizingWindow,
+                  !isFullScreenTransitioning else { return }
             handleViewportResize(size)
         }
         canvas.onShortcutCaptureStatusChange = { [weak self] status in
@@ -1406,13 +1425,15 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
         let controller = NSWindowController(window: window)
         remoteWindowController = controller
         applyResolutionMode(requestRemoteResolution: false)
-        controller.showWindow(nil)
-        window.invalidateShadow()
-        window.makeFirstResponder(canvas)
-        if shouldRequestViewportWhenWindowOpens {
-            requestCurrentViewportResolution()
+        if show {
+            controller.showWindow(nil)
+            window.invalidateShadow()
+            window.makeFirstResponder(canvas)
+            if shouldRequestViewportWhenWindowOpens {
+                requestCurrentViewportResolution()
+            }
+            FarframeLog.logger(for: .session).info("Remote session window opened")
         }
-        FarframeLog.logger(for: .session).info("Remote session window opened")
     }
 
     func announceDesktopSize(_ size: RemoteDesktopSize) {
@@ -1435,10 +1456,6 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
             bytesPerRow: bytesPerRow,
             sequenceNumber: sequenceNumber
         )
-        if remoteCanvas != nil, !retriedInitialViewportAfterFirstFrame {
-            retriedInitialViewportAfterFirstFrame = true
-            requestSelectedResolution(force: true)
-        }
     }
 
     func applyCursorUpdate(_ update: RemoteCursorUpdate) {
@@ -1454,26 +1471,15 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
             return
         }
         remoteWindowController?.window?.contentView?.layoutSubtreeIfNeeded()
+        if monitorSelection == .window,
+           selectedDesktopSize() == lastRequestedDesktopSize {
+            return
+        }
         requestSelectedResolution(force: true)
     }
 
     func displayControlDidBecomeReady() {
         requestCurrentViewportResolution()
-        displayActivationRetryTask?.cancel()
-        let delay = displayActivationRetryDelay
-        displayActivationRetryTask = Task { @MainActor [weak self] in
-            do {
-                try await Task.sleep(for: delay)
-            } catch {
-                return
-            }
-            guard let self, remoteCanvas != nil else { return }
-            FarframeLog.logger(for: .session).info(
-                "Retrying initial dynamic resolution after display activation"
-            )
-            requestCurrentViewportResolution()
-            displayActivationRetryTask = nil
-        }
     }
 
     private func handleViewportResize(_ size: RemoteDesktopSize) {
@@ -1490,6 +1496,7 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
             ).map { [$0] }
             if let layout {
                 onViewportLayout?(layout)
+                lastRequestedDesktopSize = size
             }
             return
         }
@@ -1508,6 +1515,7 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
             return
         }
         onViewportLayout?(layout)
+        lastRequestedDesktopSize = size
     }
 
     @discardableResult
@@ -1648,12 +1656,12 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
         remoteToolbar = nil
         pendingDesktopSize = nil
         requestedInitialViewportAfterWindowReady = false
-        retriedInitialViewportAfterFirstFrame = false
         shouldRequestViewportWhenWindowOpens = false
         isLiveResizingWindow = false
+        isFullScreenTransitioning = false
         closesAfterFullScreenExit = false
-        displayActivationRetryTask?.cancel()
-        displayActivationRetryTask = nil
+        lastRequestedDesktopSize = nil
+        preparedDesktopScaleFactor = 100
         toastDismissTask?.cancel()
         toastDismissTask = nil
         shortcutCaptureStatus = .inactive
@@ -1668,7 +1676,7 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
         }
         requestedInitialViewportAfterWindowReady = true
         remoteWindowController?.window?.contentView?.layoutSubtreeIfNeeded()
-        requestSelectedResolution(force: true)
+        requestCurrentViewportResolution()
     }
 
     func windowDidResize(_ notification: Notification) {
@@ -1700,7 +1708,7 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
 
     func windowWillEnterFullScreen(_ notification: Notification) {
         guard notification.object as? NSWindow === remoteWindowController?.window else { return }
-        applyFullScreenPresentation(isFullScreen: true)
+        beginRemoteWindowFullScreenTransition(isFullScreen: true)
     }
 
     func window(
@@ -1716,25 +1724,42 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
 
     func windowDidEnterFullScreen(_ notification: Notification) {
         guard notification.object as? NSWindow === remoteWindowController?.window else { return }
-        applyFullScreenPresentation(isFullScreen: true)
+        finishRemoteWindowFullScreenTransition(isFullScreen: true)
     }
 
     func windowWillExitFullScreen(_ notification: Notification) {
         guard notification.object as? NSWindow === remoteWindowController?.window else { return }
-        applyFullScreenPresentation(isFullScreen: false)
+        beginRemoteWindowFullScreenTransition(isFullScreen: false)
     }
 
     func windowDidExitFullScreen(_ notification: Notification) {
         guard let window = notification.object as? NSWindow,
               window === remoteWindowController?.window else { return }
-        applyFullScreenPresentation(isFullScreen: false)
+        finishRemoteWindowFullScreenTransition(isFullScreen: false)
         if closesAfterFullScreenExit {
             closesAfterFullScreenExit = false
             window.close()
         }
     }
 
-    func applyFullScreenPresentation(isFullScreen: Bool) {
+    func beginRemoteWindowFullScreenTransition(isFullScreen: Bool) {
+        isFullScreenTransitioning = true
+        applyFullScreenPresentation(isFullScreen: isFullScreen, requestRemoteResolution: false)
+    }
+
+    func finishRemoteWindowFullScreenTransition(isFullScreen: Bool) {
+        applyFullScreenPresentation(isFullScreen: isFullScreen, requestRemoteResolution: false)
+        remoteWindowController?.window?.contentView?.layoutSubtreeIfNeeded()
+        layoutCanvasForResolution()
+        isFullScreenTransitioning = false
+        guard resolution == .fitWindow else { return }
+        requestSelectedResolution(force: true)
+    }
+
+    func applyFullScreenPresentation(
+        isFullScreen: Bool,
+        requestRemoteResolution: Bool = true
+    ) {
         let immersive = isFullScreen && immersiveFullScreenEnabled
         guard remoteContainerView?.isFullScreenPresentation != isFullScreen
                 || remoteContainerView?.isImmersiveFullScreenPresentation != immersive else {
@@ -1746,7 +1771,7 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
         )
         remoteWindowController?.window?.contentView?.layoutSubtreeIfNeeded()
         layoutCanvasForResolution()
-        guard resolution == .fitWindow else { return }
+        guard requestRemoteResolution, resolution == .fitWindow else { return }
         requestSelectedResolution(force: true)
     }
 
@@ -1846,5 +1871,27 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
         } else if force {
             canvas.requestInitialDynamicResolution()
         }
+    }
+
+    private func selectedDesktopSize() -> RemoteDesktopSize? {
+        if let fixedSize = resolution.desktopSize {
+            return fixedSize
+        }
+        guard let canvas = remoteCanvas else { return nil }
+        let backingScale = remoteWindowController?.window?.backingScaleFactor
+            ?? NSScreen.main?.backingScaleFactor
+            ?? 1
+        return DynamicResolutionPolicy.targetSize(
+            canvasSize: canvas.bounds.size,
+            backingScale: backingScale
+        )
+    }
+
+    private func selectedDesktopScaleFactor() -> Int {
+        guard resolution.desktopSize == nil else { return 100 }
+        let backingScale = remoteWindowController?.window?.backingScaleFactor
+            ?? NSScreen.main?.backingScaleFactor
+            ?? 1
+        return DynamicResolutionPolicy.desktopScaleFactor(backingScale: backingScale)
     }
 }

@@ -118,6 +118,16 @@ typedef struct FFRConnectionSettings {
     /// bridge may send monitor-layout updates from the owner thread while the
     /// session is connected.
     bool dynamicResolution;
+    /// Initial desktop dimensions negotiated as part of the RDP connection.
+    /// Both values must be zero (use FreeRDP defaults) or satisfy the
+    /// display-control monitor bounds. Farframe supplies the already-resolved
+    /// window viewport so the server does not start at a placeholder size.
+    uint32_t desktopWidth;
+    uint32_t desktopHeight;
+    /// Initial DPI scale values paired with the desktop dimensions. Zero uses
+    /// FreeRDP's default; otherwise values must not exceed 500 percent.
+    uint32_t desktopScaleFactor;
+    uint32_t deviceScaleFactor;
     /// Enables CF_UNICODETEXT when clipboard redirection is active.
     bool clipboardText;
     /// Enables registered HTML/RTF formats. Payloads remain bounded opaque

@@ -416,6 +416,8 @@ private let clipboardEventCallback: FFRClipboardEventCallback = { _, event, cont
 private final class ConnectionWorker: @unchecked Sendable {
     private let id: UUID
     private let endpoint: ConnectionEndpoint
+    private let initialDesktopSize: RemoteDesktopSize?
+    private let initialDesktopScaleFactor: Int
     private let channelOptions: ConnectionChannelOptions
     private let reconnectPolicy: ConnectionReconnectPolicy
     private var password: String
@@ -443,6 +445,8 @@ private final class ConnectionWorker: @unchecked Sendable {
     init(
         id: UUID,
         endpoint: ConnectionEndpoint,
+        initialDesktopSize: RemoteDesktopSize?,
+        initialDesktopScaleFactor: Int,
         channelOptions: ConnectionChannelOptions,
         reconnectPolicy: ConnectionReconnectPolicy,
         password: String,
@@ -450,6 +454,8 @@ private final class ConnectionWorker: @unchecked Sendable {
     ) {
         self.id = id
         self.endpoint = endpoint
+        self.initialDesktopSize = initialDesktopSize
+        self.initialDesktopScaleFactor = initialDesktopScaleFactor
         self.channelOptions = channelOptions
         self.reconnectPolicy = reconnectPolicy
         self.password = password
@@ -1642,6 +1648,10 @@ private final class ConnectionWorker: @unchecked Sendable {
                                         password: passwordCString,
                                         certificateStorePath: storePath,
                                         dynamicResolution: dynamicResolution,
+                                        desktopWidth: UInt32(self.initialDesktopSize?.width ?? 0),
+                                        desktopHeight: UInt32(self.initialDesktopSize?.height ?? 0),
+                                        desktopScaleFactor: UInt32(self.initialDesktopScaleFactor),
+                                        deviceScaleFactor: 100,
                                         clipboardText: clipboardText,
                                         clipboardFormattedText: clipboardFormattedText,
                                         clipboardImages: clipboardImages,
@@ -1895,6 +1905,8 @@ final class SessionCoordinator: ObservableObject {
     func connect(
         endpoint: ConnectionEndpoint,
         password: String,
+        initialDesktopSize: RemoteDesktopSize? = nil,
+        initialDesktopScaleFactor: Int = 100,
         channelOptions: ConnectionChannelOptions = .defaults,
         reconnectPolicy: ConnectionReconnectPolicy = .disabled
     ) {
@@ -1937,6 +1949,8 @@ final class SessionCoordinator: ObservableObject {
         let worker = ConnectionWorker(
             id: id,
             endpoint: endpoint,
+            initialDesktopSize: initialDesktopSize,
+            initialDesktopScaleFactor: initialDesktopScaleFactor,
             channelOptions: channelOptions,
             reconnectPolicy: reconnectPolicy,
             password: password
