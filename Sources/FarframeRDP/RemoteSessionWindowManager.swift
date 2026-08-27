@@ -1636,8 +1636,8 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
     }
 
     private func toggleRemoteWindowFullScreen() {
-        guard resolution == .fitWindow,
-              let window = remoteWindowController?.window else { return }
+        guard let window = remoteWindowController?.window,
+              resolution == .fitWindow || isPresentingFullScreen(window: window) else { return }
         window.toggleFullScreen(nil)
     }
 
@@ -1749,6 +1749,7 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
 
     func finishRemoteWindowFullScreenTransition(isFullScreen: Bool) {
         applyFullScreenPresentation(isFullScreen: isFullScreen, requestRemoteResolution: false)
+        updateNativeFullScreenAvailability(isFullScreen: isFullScreen)
         remoteWindowController?.window?.contentView?.layoutSubtreeIfNeeded()
         layoutCanvasForResolution()
         isFullScreenTransitioning = false
@@ -1778,14 +1779,12 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
     private func applyResolutionMode(requestRemoteResolution: Bool) {
         guard let window = remoteWindowController?.window else { return }
         window.styleMask.insert(.resizable)
-        if resolution == .fitWindow {
-            window.collectionBehavior.insert(.fullScreenPrimary)
-        } else {
-            window.collectionBehavior.remove(.fullScreenPrimary)
-        }
-        layoutCanvasForResolution(resizeWindow: resolution != .fitWindow)
+        let isFullScreen = isPresentingFullScreen(window: window)
+        updateNativeFullScreenAvailability(isFullScreen: isFullScreen)
+        layoutCanvasForResolution(
+            resizeWindow: resolution != .fitWindow && !isFullScreen
+        )
         remoteToolbar?.updateResolution(resolution)
-        remoteToolbar?.setFullScreenAvailable(resolution == .fitWindow)
         if requestRemoteResolution {
             requestSelectedResolution(force: true)
         }
@@ -1825,7 +1824,25 @@ final class RemoteSessionWindowManager: NSObject, ObservableObject, NSWindowDele
             canvas.autoresizingMask = [.width, .height]
             canvas.setFrameSize(scrollView.contentSize)
             canvas.setScalingMode(.actualPixels)
+            scrollView.contentView.scroll(to: canvas.frame.origin)
+            scrollView.reflectScrolledClipView(scrollView.contentView)
         }
+    }
+
+    private func isPresentingFullScreen(window: NSWindow) -> Bool {
+        remoteContainerView?.isFullScreenPresentation == true
+            || window.styleMask.contains(.fullScreen)
+    }
+
+    private func updateNativeFullScreenAvailability(isFullScreen: Bool) {
+        guard let window = remoteWindowController?.window else { return }
+        let isAvailable = resolution == .fitWindow || isFullScreen
+        if isAvailable {
+            window.collectionBehavior.insert(.fullScreenPrimary)
+        } else {
+            window.collectionBehavior.remove(.fullScreenPrimary)
+        }
+        remoteToolbar?.setFullScreenAvailable(isAvailable)
     }
 
     private func resizeWindowForFixedResolution(_ documentSize: NSSize) {

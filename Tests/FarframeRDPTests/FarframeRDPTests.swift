@@ -2188,6 +2188,32 @@ extension FarframeRDPTests {
         manager.closeRemoteWindow()
     }
 
+    func testFullScreenResolutionChangesPreserveViewportAndResetScrollOrigin() throws {
+        let manager = RemoteSessionWindowManager()
+        manager.openRemoteWindow()
+        manager.applyFullScreenPresentation(
+            isFullScreen: true,
+            requestRemoteResolution: false
+        )
+        manager.resizeRemoteWindow(to: CGSize(width: 900, height: 600))
+        let fullScreenViewport = try XCTUnwrap(manager.remoteViewportSize)
+
+        manager.resolution = .size1280x720
+
+        XCTAssertEqual(manager.remoteViewportSize, fullScreenViewport)
+        XCTAssertEqual(try XCTUnwrap(manager.remoteCanvasTopInset), 0, accuracy: 0.5)
+        XCTAssertTrue(manager.supportsNativeFullScreen)
+
+        manager.resolution = .fitWindow
+
+        XCTAssertEqual(manager.remoteViewportSize, fullScreenViewport)
+        XCTAssertEqual(manager.remoteCanvasSize, fullScreenViewport)
+        let viewportBounds = try XCTUnwrap(manager.remoteViewportBounds)
+        XCTAssertEqual(viewportBounds.origin.x, 0, accuracy: 0.5)
+        XCTAssertEqual(viewportBounds.origin.y, 0, accuracy: 0.5)
+        manager.closeRemoteWindow()
+    }
+
     func testRemoteCanvasForcesInitialBackingPixelViewportRequest() {
         let canvas = RemoteCanvasView(frame: NSRect(x: 0, y: 0, width: 1024, height: 640))
         var requests: [RemoteDesktopSize] = []
